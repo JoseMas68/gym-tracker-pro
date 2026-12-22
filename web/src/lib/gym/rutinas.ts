@@ -52,12 +52,47 @@ export function limpiarRutina(r: any): Rutina | null {
       .slice(0, 60),
   };
 }
+/** Reconstruye el entreno en curso campo a campo: lo que no encaja se descarta (nada llega tal cual a la BD). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function limpiarSesion(x: any): Sesion | null {
   if (!x || typeof x !== "object" || !Array.isArray(x.ejercicios) || !x.ejercicios.length) return null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (!x.ejercicios.every((e: any) => e && e.maquina && Array.isArray(e.filas) && e.filas.length)) return null;
-  return x as Sesion;
+  const celda = (v: unknown): number | string => {
+    if (v === "" || v === null || v === undefined) return "";
+    if (typeof v === "number") return Number.isFinite(v) ? Math.max(0, Math.min(9999, v)) : "";
+    const t = String(v).slice(0, 8);
+    return /^[0-9]*[.,]?[0-9]*$/.test(t) ? t : "";
+  };
+  const ejercicios: EjercicioSesion[] = [];
+  for (const e of x.ejercicios.slice(0, 60)) {
+    if (!e || !e.maquina || !Array.isArray(e.filas) || !e.filas.length) return null;
+    const repMin = Math.max(1, Math.min(100, Math.round(num(e.repMin, 8))));
+    ejercicios.push({
+      maquina: String(e.maquina).replace(/\s+/g, " ").trim().slice(0, 80),
+      musculo: e.musculo ? String(e.musculo).slice(0, 40) : grupoDe(String(e.maquina)),
+      repMin,
+      repMax: Math.max(repMin, Math.min(100, Math.round(num(e.repMax, 12)))),
+      seriesObjetivo: Math.max(1, Math.min(20, Math.round(num(e.seriesObjetivo, 3)))),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      filas: e.filas.slice(0, 60).map((f: any) => {
+        const fila: Fila = { peso: celda(f?.peso), reps: celda(f?.reps), rir: celda(f?.rir), hecha: !!f?.hecha };
+        if (f?.pr === "peso" || f?.pr === "rm") fila.pr = f.pr;
+        return fila;
+      }),
+    });
+  }
+  const fecha = String(x.fecha || "");
+  const s: Sesion & { t?: number } = {
+    id: String(x.id || nuevoId("ses")).slice(0, 60),
+    rutinaId: String(x.rutinaId || "").slice(0, 60),
+    nombre: String(x.nombre || "Entreno").slice(0, 60),
+    fecha: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : hoyISO(),
+    inicio: Number.isFinite(Number(x.inicio)) ? Number(x.inicio) : Date.now(),
+    tipoSemana: x.tipoSemana === "descarga" ? "descarga" : "carga",
+    activo: Number.isInteger(x.activo) ? Math.max(-1, Math.min(ejercicios.length - 1, x.activo)) : 0,
+    ejercicios,
+  };
+  if (Number.isFinite(Number(x.t))) s.t = Number(x.t);
+  return s;
 }
 
 /** La que «toca» después de la última rutina que hiciste */

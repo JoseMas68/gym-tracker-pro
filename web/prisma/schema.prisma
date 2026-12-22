@@ -74,6 +74,16 @@ model Verification {
   @@map("verification")
 }
 
+/// Contadores del límite de peticiones de autenticación (en BD para que sirvan con varias instancias)
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rate_limit")
+}
+
 // ---------- Dominio ----------
 
 /// Un ejercicio hecho en una fecha (el «registro» de la app original).

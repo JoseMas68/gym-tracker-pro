@@ -1,3 +1,75 @@
+# Guía para asistentes de IA
+
+## Este proyecto
+
+App web de registro de entrenamientos: Next.js 16 (App Router), React 19, TypeScript, Prisma 7 + PostgreSQL, Better Auth.
+Es el port de `../index.html`, que sigue siendo la app original y **no debe modificarse** desde aquí.
+
+Lee antes de cambiar nada:
+
+- [README.md](README.md): índice, estructura de carpetas y comandos.
+- [COMO-FUNCIONA.md](COMO-FUNCIONA.md): arquitectura, equivalencias con el código original, montaje en local, seguridad.
+- [DESPLIEGUE.md](DESPLIEGUE.md): despliegue en Vercel + Neon y variables de entorno.
+
+## Reglas del código
+
+- **Lógica de dominio** en `src/lib/gym/` como funciones puras, sin React ni acceso a BD. Si cambias una, añade o ajusta su test.
+- **Toda escritura a la BD** pasa por `src/actions/gym.ts` → `src/lib/gym/repo.ts`. Las funciones de `repo.ts` reciben el `userId` de la sesión y filtran siempre por él; nunca aceptes un `userId` que venga del navegador.
+- **Todo dato de entrada se limpia** con `limpiarRegistro`, `limpiarRutina`, `limpiarSesion` o un esquema Zod antes de guardarse.
+- **Estado en cliente:** las pantallas leen y escriben mediante `useGym()` (`src/components/store.tsx`); no llaman a las acciones directamente y no mutan los objetos del estado.
+- **Estilos:** se usan las clases de `src/app/styles/app.css` (la hoja original). No la reescribas ni cambies su aspecto sin que se pida.
+- **Cada pantalla** es `src/app/(app)/<ruta>/page.tsx` (servidor, solo título) más `vista.tsx` (cliente).
+- **Cambios de esquema:** edita `prisma/schema.prisma` y crea la migración con `pnpm db:migrate`; no uses `db push` contra una BD con datos.
+- **Secretos:** nunca en el repo. Las variables nuevas se documentan en `.env.example`.
+- Textos de interfaz, comentarios y nombres de dominio en español, como el original.
+
+## Antes de dar un cambio por terminado
+
+```bash
+pnpm typecheck && pnpm test && pnpm build
+```
+
+`pnpm test` necesita la BD local arrancada (`pnpm db:up`).
+
+## Qué falta y qué no está verificado
+
+Estado a 22 de diciembre de 2026. Antes de dar algo de esta lista por resuelto, compruébalo; cuando lo resuelvas, quítalo de aquí.
+
+### Sin verificar (está hecho, pero nadie lo ha visto funcionar)
+
+| Qué | Qué se sabe | Cómo comprobarlo |
+|---|---|---|
+| Despliegue en Vercel + Neon | Nunca se ha desplegado. En local se probó la construcción (`pnpm run build:vercel`) y la app a través de PgBouncer en modo transacción | Seguir `DESPLIEGUE.md` y leer el registro de construcción entero |
+| Conexión cifrada con Neon | El adaptador es `@prisma/adapter-pg` (`src/lib/prisma.ts`). Neon exige TLS; la cadena que da Neon ya lleva `sslmode=require` | Si falla la conexión, revisar que la cadena conserva ese parámetro. Alternativa documentada por Neon: `@prisma/adapter-neon` |
+| Versión de pnpm en Vercel | `package.json` pide pnpm 11, pero Vercel elige por el archivo de bloqueo salvo que exista `ENABLE_EXPERIMENTAL_COREPACK=1` | Buscar en el registro de construcción la versión de pnpm usada. Con una anterior, `allowBuilds` de `pnpm-workspace.yaml` puede no aplicarse |
+| `web/vercel.json` | Se asume que Vercel lo lee desde el Root Directory (`web`); su documentación no lo dice de forma explícita | Si no se ejecuta `prisma migrate deploy` al construir, poner `pnpm run build:vercel` como Build Command en el panel |
+| `.vercelignore` | El de la raíz excluye `web/` para el despliegue estático; `web/.vercelignore` debería tener prioridad en el proyecto nuevo | Si el proyecto nuevo no encuentra archivos, este es el primer sospechoso |
+| Vista móvil | Mismo CSS que el original, pero la barra inferior ahora son enlaces (`<a>`) en vez de botones. No se ha visto en un teléfono | Abrir en un móvil o con el modo dispositivo del navegador, por debajo de 820 px |
+| Botones de «Cuenta» | «Eliminar mi cuenta» y «Cerrar las demás sesiones» se probaron llamando a la API, no pulsando el botón | Probarlos a mano con una cuenta de prueba |
+| Arranque en frío de Neon | La BD gratuita se suspende sin uso; la primera petición tardará más | Observar si algún guardado agota el tiempo tras un rato sin uso |
+
+### Sin hacer
+
+- **Recuperar la contraseña por correo.** No hay servicio de envío. Better Auth lo admite con `emailAndPassword.sendResetPassword` en `src/lib/auth.ts`; faltan el proveedor de correo y las pantallas de «olvidé mi contraseña» y de restablecer. Hoy un olvido solo se arregla en la BD.
+- **Verificar el correo al registrarse.** Mismo requisito (envío de correo). Mientras tanto, usar `SIGNUP_ALLOWED_EMAILS` o `DISABLE_SIGNUP`.
+- **Inicio de sesión en las vistas previas de Vercel.** `BETTER_AUTH_URL` es fija, así que en una dirección de vista previa el login falla. Haría falta derivar la URL de `VERCEL_URL` y añadirla a `trustedOrigins`. Además las vistas previas usarían la BD de producción si tienen las variables.
+- **Uso sin conexión.** Solo el entreno en curso guarda copia local (`localStorage`, clave `gymSesion:<correo>`). El resto de cambios se pierde si el guardado falla; la app avisa con un mensaje pero no reintenta.
+- **Integración continua.** No hay flujo de CI. `pnpm typecheck && pnpm test && pnpm build` solo se ejecuta a mano.
+- **Tests de interfaz.** Solo hay tests de la lógica de dominio y de la capa de datos; ninguno de pantallas ni de extremo a extremo.
+- **Copias de seguridad automáticas.** Se depende del historial de Neon y de la exportación manual de cada usuario desde Herramientas.
+- **Administración.** No hay panel ni roles: todas las cuentas son iguales y no se pueden gestionar usuarios desde la app.
+
+### Limitaciones conocidas del diseño actual
+
+- **Los tests de BD se saltan si no hay conexión.** `src/lib/gym/repo.test.ts` marca sus casos como «skipped» cuando no puede conectar, y la orden termina en verde. Mira que el resumen diga 0 saltados antes de fiarte.
+- **Dos dispositivos a la vez.** El estado se carga al abrir la app y no se refresca solo. Cada registro del historial se guarda por separado, pero las rutinas y los ajustes se reescriben enteros: gana el último que guarda.
+- **Todo el historial viaja en cada carga completa.** `cargarEstado` lee todos los registros del usuario. Sirve para miles; con decenas de miles habría que paginar.
+- **Las series van en una columna JSON** de `workout`, no en tabla propia. No se pueden consultar por serie en SQL sin desanidar.
+- **El límite de intentos cuenta por dirección IP.** En Vercel la cabecera es fiable; detrás de otro proxy hay que configurar `advanced.ipAddress` en `src/lib/auth.ts`.
+- **Estilos en línea permitidos en la CSP** (`style-src 'unsafe-inline'` en `src/proxy.ts`), porque React y Chart.js escriben atributos `style`. Los scripts sí exigen nonce.
+- **Funciones del original que no se han portado:** sincronización con NAS, «Grabar en el archivo» de los vídeos, el recordatorio de copia de seguridad y la entrada de entrenamientos por `postMessage` (`ADD_TRAINING`).
+- **Documentación de la raíz desfasada.** `../README.md` y las guías de la raíz describen la versión 2.0; `../server-express.js` y `../server-flask.py` no ofrecen la ruta `/api/sync` que usa `../index.html`. Nada de eso afecta a `web/`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

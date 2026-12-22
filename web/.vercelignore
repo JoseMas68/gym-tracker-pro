@@ -1,0 +1,4 @@
+# Este archivo manda sobre el .vercelignore de la raíz del repo (que excluye web/ para el despliegue estático).
+.env
+.env.*
+!.env.example

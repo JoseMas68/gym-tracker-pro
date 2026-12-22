@@ -9,9 +9,10 @@ const ERRORES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "El correo o la contraseña no son correctos.",
   USER_ALREADY_EXISTS: "Ya existe una cuenta con ese correo.",
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "Ya existe una cuenta con ese correo.",
-  PASSWORD_TOO_SHORT: "La contraseña debe tener al menos 8 caracteres.",
+  PASSWORD_TOO_SHORT: "La contraseña debe tener al menos 10 caracteres.",
   EMAIL_PASSWORD_SIGN_UP_DISABLED: "El registro de cuentas nuevas está cerrado.",
   INVALID_EMAIL: "El correo no es válido.",
+  TOO_MANY_REQUESTS: "Demasiados intentos. Espera un minuto y vuelve a probar.",
 };
 
 export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; registroAbierto: boolean }) {
@@ -30,7 +31,7 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
     setEnviando(true);
     const res = alta ? await signUp.email({ name: nombre.trim() || email.split("@")[0], email: email.trim(), password }) : await signIn.email({ email: email.trim(), password });
     if (res.error) {
-      setError(ERRORES[res.error.code || ""] || res.error.message || "No se pudo completar. Inténtalo de nuevo.");
+      setError((res.error.status === 429 ? ERRORES.TOO_MANY_REQUESTS : ERRORES[res.error.code || ""]) || res.error.message || "No se pudo completar. Inténtalo de nuevo.");
       setEnviando(false);
       return;
     }
@@ -61,8 +62,8 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
           <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" />
         </div>
         <div className="field">
-          <label htmlFor="password">Contraseña{alta ? " (mínimo 8 caracteres)" : ""}</label>
-          <input id="password" type="password" required minLength={8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={alta ? "new-password" : "current-password"} />
+          <label htmlFor="password">Contraseña{alta ? " (mínimo 10 caracteres)" : ""}</label>
+          <input id="password" type="password" required minLength={alta ? 10 : 1} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={alta ? "new-password" : "current-password"} />
         </div>
         <button className="btn green block" type="submit" disabled={enviando}>{enviando ? "Un momento…" : alta ? "Crear cuenta" : "Entrar"}</button>
         {alta ? (

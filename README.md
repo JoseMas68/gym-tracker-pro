@@ -4,6 +4,8 @@
 
 Una aplicación web completa para registrar entrenamientos, recibir recomendaciones personalizadas basadas en IA y sincronizar datos automáticamente.
 
+> **Versión con cuentas de usuario y base de datos:** está en la carpeta [`web/`](web/README.md), con su documentación, guía de montaje y de despliegue.
+
 ![Version](https://img.shields.io/badge/version-2.0.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Node.js](https://img.shields.io/badge/Node.js-14%2B-brightgreen)
