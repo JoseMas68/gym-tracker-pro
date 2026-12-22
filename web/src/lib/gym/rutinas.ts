@@ -1,0 +1,176 @@
+// Rutinas, periodización y entreno en curso.
+import { type Registro, estimarRM, grupoDe, hoyISO, lunesDe, num, nuevoId, ordenarDesc, recordEjercicio, sesionesEjercicio, ultimaEjecucion } from "./core";
+
+export type EjercicioRutina = { maquina: string; musculo: string; series: number; repMin: number; repMax: number };
+export type Rutina = { id: string; nombre: string; ejercicios: EjercicioRutina[] };
+export type Fila = { peso: number | string; reps: number | string; rir: number | string; hecha: boolean; pr?: "peso" | "rm" };
+export type EjercicioSesion = { maquina: string; musculo: string; repMin: number; repMax: number; seriesObjetivo: number; filas: Fila[] };
+export type Sesion = { id: string; rutinaId: string; nombre: string; fecha: string; inicio: number; tipoSemana: string; activo: number; ejercicios: EjercicioSesion[] };
+
+export const RUTINAS_DEFECTO: Rutina[] = [
+ {id:'r_push',nombre:'Push (empuje)',ejercicios:[
+  {maquina:'Press banca',musculo:'Pecho',series:4,repMin:6,repMax:10},
+  {maquina:'Press inclinado mancuernas',musculo:'Pecho',series:3,repMin:8,repMax:12},
+  {maquina:'Deltoid Press',musculo:'Hombros',series:3,repMin:8,repMax:12},
+  {maquina:'Elevaciones laterales',musculo:'Hombros',series:3,repMin:12,repMax:15},
+  {maquina:'Extensión tríceps en polea',musculo:'Tríceps',series:3,repMin:10,repMax:15}]},
+ {id:'r_pull',nombre:'Pull (tirón)',ejercicios:[
+  {maquina:'Lat Pulldown',musculo:'Espalda',series:4,repMin:8,repMax:12},
+  {maquina:'Pulley Row',musculo:'Espalda',series:3,repMin:8,repMax:12},
+  {maquina:'Remo con mancuerna',musculo:'Espalda',series:3,repMin:8,repMax:12},
+  {maquina:'Face pull',musculo:'Hombros',series:3,repMin:12,repMax:15},
+  {maquina:'Hammer Curl Biceps',musculo:'Bíceps',series:3,repMin:10,repMax:12}]},
+ {id:'r_pierna',nombre:'Pierna',ejercicios:[
+  {maquina:'Leg Press',musculo:'Cuádriceps',series:4,repMin:8,repMax:12},
+  {maquina:'Seated Leg Curling',musculo:'Isquiotibiales',series:3,repMin:10,repMax:12},
+  {maquina:'Leg Extension',musculo:'Cuádriceps',series:3,repMin:10,repMax:15},
+  {maquina:'Aductor',musculo:'Aductores',series:3,repMin:12,repMax:15},
+  {maquina:'Gemelos en máquina',musculo:'Gemelos',series:4,repMin:12,repMax:20}]}
+];
+export const rutinasPorDefecto = (): Rutina[] => JSON.parse(JSON.stringify(RUTINAS_DEFECTO));
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function limpiarRutina(r: any): Rutina | null {
+  if (!r || typeof r !== "object" || !Array.isArray(r.ejercicios)) return null;
+  return {
+    id: String(r.id || nuevoId("r")).slice(0, 60),
+    nombre: String(r.nombre || "Rutina").slice(0, 60),
+    ejercicios: r.ejercicios
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .map((e: any) => {
+        if (!e || !e.maquina) return null;
+        const repMin = Math.max(1, Math.round(num(e.repMin, 8)));
+        return {
+          maquina: String(e.maquina).slice(0, 80),
+          musculo: e.musculo ? String(e.musculo).slice(0, 40) : grupoDe(e.maquina),
+          series: Math.max(1, Math.min(20, Math.round(num(e.series, 3)))),
+          repMin,
+          repMax: Math.max(repMin, Math.round(num(e.repMax, 12))),
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 60),
+  };
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function limpiarSesion(x: any): Sesion | null {
+  if (!x || typeof x !== "object" || !Array.isArray(x.ejercicios) || !x.ejercicios.length) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if (!x.ejercicios.every((e: any) => e && e.maquina && Array.isArray(e.filas) && e.filas.length)) return null;
+  return x as Sesion;
+}
+
+/** La que «toca» después de la última rutina que hiciste */
+export function rutinaSugerida(datos: Registro[], rutinas: Rutina[], activa: Rutina | null): Rutina | null {
+  if (!rutinas.length) return null;
+  const ult = ordenarDesc(datos).find((d) => rutinas.some((r) => r.nombre === d.notas));
+  if (!ult) return activa;
+  const i = rutinas.findIndex((r) => r.nombre === ult.notas);
+  return rutinas[(i + 1) % rutinas.length];
+}
+
+// ---------- Periodización y progresión ----------
+export function semanaActual(): { tipo: "carga" | "descarga"; numero: number } {
+  const lunes = lunesDe(hoyISO());
+  const idx = Math.floor(new Date(lunes + "T00:00:00").getTime() / (7 * 86400000));
+  return { tipo: idx % 4 === 3 ? "descarga" : "carga", numero: (idx % 4) + 1 };
+}
+export function estaEstancado(datos: Registro[], nombre: string): boolean {
+  const ss = sesionesEjercicio(datos, nombre);
+  if (ss.length < 3) return false;
+  const best = (d: Registro) => Math.max(...d.sets.map((s) => estimarRM(s.peso, s.reps)));
+  const u = ss.slice(-3).map(best);
+  return u[2] <= u[0] * 1.005;
+}
+export function planSeries(datos: Registro[], ex: EjercicioRutina, opt: { descarga?: boolean; estancado?: boolean } = {}): Fila[] {
+  const n = Math.max(1, ex.series || 3);
+  const ult = ultimaEjecucion(datos, ex.maquina);
+  let peso: number | null = null,
+    reps: number | null = null;
+  if (ult && ult.sets.length) {
+    const sets = ult.sets.filter((s) => s.peso > 0 && s.reps > 0);
+    if (sets.length) {
+      const mejor = [...sets].sort((a, b) => b.peso - a.peso || b.reps - a.reps)[0];
+      const topeReps = sets.every((s) => s.reps >= ex.repMax);
+      const rirOk = sets.filter((s) => s.rir != null).every((s) => (s.rir as number) >= 2);
+      peso = mejor.peso;
+      reps = Math.min(ex.repMax, mejor.reps + 1);
+      if (topeReps && rirOk && !opt.descarga) {
+        peso = Math.round((peso + (peso >= 40 ? 2.5 : 1.25)) * 2) / 2;
+        reps = ex.repMin;
+      }
+      if (opt.descarga) {
+        peso = Math.round(peso * 0.9 * 2) / 2;
+        reps = ex.repMin;
+      }
+      if (opt.estancado && !opt.descarga) {
+        peso = Math.round(peso * 1.05 * 2) / 2;
+        reps = Math.max(ex.repMin, reps - 2);
+      }
+    }
+  }
+  return Array.from({ length: n }, () => ({ peso: peso ?? "", reps: reps ?? "", rir: "", hecha: false }));
+}
+export function crearSesion(datos: Registro[], r: Rutina): Sesion {
+  const sem = semanaActual();
+  return {
+    id: nuevoId("ses"),
+    rutinaId: r.id,
+    nombre: r.nombre,
+    fecha: hoyISO(),
+    inicio: Date.now(),
+    tipoSemana: sem.tipo,
+    activo: 0,
+    ejercicios: r.ejercicios.map((e) => ({
+      maquina: e.maquina,
+      musculo: e.musculo || grupoDe(e.maquina),
+      repMin: e.repMin,
+      repMax: e.repMax,
+      seriesObjetivo: e.series,
+      filas: planSeries(datos, e, { descarga: sem.tipo === "descarga", estancado: estaEstancado(datos, e.maquina) }),
+    })),
+  };
+}
+
+export const seriesHechas = (e: EjercicioSesion) => e.filas.filter((f) => f.hecha).length;
+
+/** ¿Esta serie bate una marca anterior (del historial o de otra serie ya hecha hoy)? */
+export function detectarRecordSerie(datos: Registro[], e: EjercicioSesion, si: number): "peso" | "rm" | null {
+  const f = e.filas[si],
+    peso = num(f.peso),
+    reps = num(f.reps);
+  const r = recordEjercicio(datos, e.maquina);
+  if (!r.sesiones) return null; // la primera vez no hay marca que batir
+  let mejorPeso = r.mejorPeso,
+    mejorRM = r.mejorRM;
+  e.filas.forEach((o, i) => {
+    if (i !== si && o.hecha) {
+      mejorPeso = Math.max(mejorPeso, num(o.peso));
+      mejorRM = Math.max(mejorRM, estimarRM(num(o.peso), num(o.reps)));
+    }
+  });
+  if (peso > mejorPeso + 1e-9) return "peso";
+  if (estimarRM(peso, reps) > mejorRM + 1e-9) return "rm";
+  return null;
+}
+/** Si dejaste peso o reps vacíos, se usan los de la última vez. Muta `f`. Devuelve si la fila es válida. */
+export function completarFila(datos: Registro[], e: EjercicioSesion, si: number, f: Fila): boolean {
+  const ult = ultimaEjecucion(datos, e.maquina);
+  const ref = ult && ult.sets.length ? ult.sets[si] || ult.sets[ult.sets.length - 1] : null;
+  if ((f.peso === "" || f.peso == null) && ref) f.peso = ref.peso;
+  if ((f.reps === "" || f.reps == null) && ref) f.reps = ref.reps;
+  return f.peso !== "" && f.peso != null && num(f.peso, -1) >= 0 && Math.round(num(f.reps, 0)) >= 1;
+}
+export function proximoEjercicioPendiente(s: Sesion, desde: number): number {
+  const n = s.ejercicios.length;
+  for (let k = 1; k <= n; k++) {
+    const j = (desde + k) % n;
+    if (s.ejercicios[j].filas.some((f) => !f.hecha)) return j;
+  }
+  return -1;
+}
+
+export function resumenRutina(r: Rutina): string {
+  const total = r.ejercicios.reduce((a, e) => a + (e.series || 0), 0);
+  return r.ejercicios.length + " ejercicios · " + total + " series · ~" + Math.round(total * 3.2) + " min";
+}

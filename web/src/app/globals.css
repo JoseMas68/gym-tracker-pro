@@ -1,0 +1,14 @@
+/* Tailwind 4 sin preflight: la app conserva su hoja de estilos original (styles/app.css)
+   y Tailwind queda disponible como utilidades para pantallas nuevas. */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./styles/app.css";
+
+/* Añadidos del port */
+.auth-wrap{min-height:100dvh;display:grid;place-items:center;padding:24px}
+.auth-card{width:100%;max-width:420px}
+.auth-card .brand{margin-bottom:22px}
+.auth-error{background:var(--bad-bg);border:1px solid var(--bad-bd);color:var(--bad-tx);border-radius:var(--radius-sm);padding:10px 12px;font-size:var(--fs-1);margin-bottom:14px}
+.auth-alt{margin-top:16px;text-align:center;font-size:var(--fs-1);color:var(--muted)}
+.auth-alt a{color:var(--primary);font-weight:700}

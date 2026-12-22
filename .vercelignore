@@ -1,0 +1,2 @@
+# El despliegue estático de la raíz (index.html) no debe publicar el código de la app nueva.
+web
