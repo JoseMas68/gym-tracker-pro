@@ -11,6 +11,7 @@ import { UIHost, UIProvider } from "./ui";
 const PAGINAS: { ruta: string; titulo: string; icono: string }[] = [
   { ruta: "/", titulo: "Inicio", icono: "home" },
   { ruta: "/entrenamiento", titulo: "Entrenamiento", icono: "dumbbell" },
+  { ruta: "/plan", titulo: "Plan", icono: "calendar" },
   { ruta: "/rutina", titulo: "Rutina", icono: "list" },
   { ruta: "/progreso", titulo: "Progreso", icono: "trend" },
   { ruta: "/musculos", titulo: "Músculos", icono: "pulse" },
@@ -19,7 +20,7 @@ const PAGINAS: { ruta: string; titulo: string; icono: string }[] = [
   { ruta: "/herramientas", titulo: "Herramientas", icono: "sliders" },
 ];
 const TITULOS: Record<string, string> = { ...Object.fromEntries(PAGINAS.map((p) => [p.ruta, p.titulo])), "/mas": "Más", "/cuenta": "Cuenta", "/ejercicios": "Ejercicios" };
-const TAB_DE: Record<string, string> = { "/rutina": "/mas", "/musculos": "/mas", "/herramientas": "/mas", "/cuenta": "/mas", "/cuerpo": "/mas", "/ejercicios": "/mas" };
+const TAB_DE: Record<string, string> = { "/plan": "/mas", "/rutina": "/mas", "/musculos": "/mas", "/herramientas": "/mas", "/cuenta": "/mas", "/cuerpo": "/mas", "/ejercicios": "/mas" };
 
 export function AppShell({ inicial, usuario, children }: { inicial: EstadoApp; usuario: { nombre: string; email: string }; children: ReactNode }) {
   return (

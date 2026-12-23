@@ -2,6 +2,7 @@
 import type { Ejercicio } from "./catalogo";
 import type { Registro } from "./core";
 import type { Medida } from "./medidas";
+import type { Plan } from "./plan";
 import type { Rutina, Sesion } from "./rutinas";
 
 export type Ajustes = {
@@ -16,7 +17,7 @@ export type Ajustes = {
   /** Ciclos de 3 semanas de carga y 1 de descarga */
   periodizar: boolean;
 };
-export type EstadoApp = { datos: Registro[]; rutinas: Rutina[]; sesion: Sesion | null; ajustes: Ajustes; medidas: Medida[]; propios: Ejercicio[] };
+export type EstadoApp = { datos: Registro[]; rutinas: Rutina[]; sesion: Sesion | null; ajustes: Ajustes; medidas: Medida[]; propios: Ejercicio[]; planes: Plan[] };
 
 export const AJUSTES_DEFECTO: Ajustes = {
   rutinaActiva: "",

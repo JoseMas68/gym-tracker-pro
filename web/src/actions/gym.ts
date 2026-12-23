@@ -26,3 +26,21 @@ export async function guardarMedidas(upserts: unknown[], borradas: string[]) {
 export async function guardarEjercicios(upserts: unknown[], borrados: string[]) {
   return repo.guardarEjercicios(await requireUserId(), upserts, borrados);
 }
+export async function cargarPlanes() {
+  return repo.cargarPlanes(await requireUserId());
+}
+export async function activarPlan(id: string, hoy: string) {
+  return repo.activarPlan(await requireUserId(), id, hoy);
+}
+export async function borrarPlan(id: string) {
+  return repo.borrarPlan(await requireUserId(), id);
+}
+export async function moverDiaPlan(de: string, a: string | null) {
+  return repo.moverDiaPlan(await requireUserId(), de, a);
+}
+export async function listarConexiones() {
+  return repo.listarConexiones(await requireUserId());
+}
+export async function desconectar(clientId: string) {
+  return repo.desconectar(await requireUserId(), clientId);
+}

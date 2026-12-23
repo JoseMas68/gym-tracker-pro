@@ -82,6 +82,7 @@ export function aplicarPendientes(e: EstadoApp, p: Pendientes): EstadoApp {
   const srv = e.sesion as SesionLocal | null;
   const usarSesion = p.sesion && (!p.sesion.v || !srv || (p.sesion.v.t || 0) >= (srv.t || 0));
   return {
+    planes: e.planes,
     datos: aplicarCambios(e.datos, p.datos, (x) => x.id),
     medidas: ordenarMedidas(aplicarCambios(e.medidas, p.medidas, (x) => x.fecha)),
     propios: aplicarCambios(e.propios, p.propios, (x) => x.id),
@@ -105,6 +106,7 @@ export function revertir(actual: EstadoApp, antes: EstadoApp, tras: EstadoApp): 
     if (antes.ajustes[k] !== tras.ajustes[k]) Object.assign(ajustes, { [k]: antes.ajustes[k] });
   });
   return {
+    planes: actual.planes, // el plan no pasa por la cola: se guarda en el servidor al momento
     datos: lista(actual.datos, antes.datos, tras.datos, (x) => x.id),
     medidas: ordenarMedidas(lista(actual.medidas, antes.medidas, tras.medidas, (x) => x.fecha)),
     propios: lista(actual.propios, antes.propios, tras.propios, (x) => x.id),

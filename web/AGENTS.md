@@ -21,6 +21,9 @@ Lee antes de cambiar nada:
 - **Estilos:** `src/app/styles/app.css` es la hoja original y no se toca. Los cambios van en `src/app/styles/mejoras.css`, que se carga después. Un papel por color: morado = acción, verde = hecho o a favor, naranja = atención, rojo = destruye o en contra. Texto a 4,5:1 y controles táctiles de 44 px como mínimo.
 - **Ejercicios:** se identifican con `claveEjercicio` / `mismoEjercicio` (`catalogo.ts`), nunca comparando nombres: «Lat Pulldown» y «Jalón al pecho» son el mismo. Los músculos salen de `musculosDe(cat, registro)`. El catálogo base está en código; la tabla `exercise` solo guarda las fichas que cambia cada usuario.
 - **Análisis muscular:** se cuentan series efectivas (`efectivas.ts`), no volumen. RIR ≤ 3; sin RIR cuenta como efectiva y la pantalla dice cuántas son.
+- **Plan** (`src/lib/gym/plan.ts`, tabla `plan`): un calendario «activo» como mucho por usuario y hasta 5 borradores. Activar vuelca el borrador solo en su intervalo y de hoy en adelante; lo pasado no se toca. No pasa por la cola sin conexión: cada cambio devuelve la lista del servidor.
+- **MCP** (`src/app/api/mcp/route.ts`, `src/lib/mcp/servidor.ts`): el `userId` sale del acceso OAuth, nunca de los argumentos. Las herramientas leen o crean **borradores**; no añadas ninguna que active planes, borre o cambie entrenos sin que lo decida el dueño de la app. Cada petición comprueba en la BD que el permiso sigue vigente, porque el acceso firmado dura una hora.
+- **OAuth** (`src/lib/auth.ts`): plugins `jwt`, `mcp` y `cimd` de Better Auth, en la misma versión que `better-auth`. El registro libre de aplicaciones está cerrado a propósito. Las tablas `oauth_*` y `jwks` las define la librería: al actualizarla, compara su esquema.
 - **Deshacer:** `snapshot()` antes del cambio y `ofrecerDeshacer()` justo después; revierte solo esa diferencia.
 - **Cada pantalla** es `src/app/(app)/<ruta>/page.tsx` (servidor, solo título) más `vista.tsx` (cliente).
 - **Cambios de esquema:** edita `prisma/schema.prisma` y crea la migración con `pnpm db:migrate`; no uses `db push` contra una BD con datos.
@@ -50,6 +53,7 @@ Estado a 23 de diciembre de 2026. Antes de dar algo de esta lista por resuelto, 
 | `.vercelignore` | El de la raíz excluye `web/` para el despliegue estático; `web/.vercelignore` debería tener prioridad en el proyecto nuevo | Si el proyecto nuevo no encuentra archivos, este es el primer sospechoso |
 | Móvil de verdad | Probado en un navegador emulando 390 px y pantalla táctil, en claro y oscuro. No se ha visto en un teléfono físico | Abrir en un iPhone y un Android; mirar teclado, barra inferior y pantalla encendida |
 | Arranque en frío de Neon | La BD gratuita se suspende sin uso; la primera petición tardará más | Observar si algún guardado agota el tiempo tras un rato sin uso |
+| Conexión desde Claude y ChatGPT | El recorrido OAuth y las herramientas se han probado en local con un cliente propio, y los documentos públicos de Claude Code y ChatGPT se aceptan. Ninguno de los dos se ha conectado a un servidor publicado | Con la app desplegada, añadir `https://<dominio>/api/mcp` como conector personalizado. Si falla, mirar si Cloudflare bloquea a Anthropic o a OpenAI |
 
 ### Sin hacer
 

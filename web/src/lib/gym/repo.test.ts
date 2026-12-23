@@ -3,23 +3,26 @@
 import "dotenv/config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
+import { hoyISO, sumarDias } from "./core";
 import { limpiarSesion } from "./rutinas";
 import * as repo from "./repo";
 
 const A = "test_user_a_" + Date.now();
 const B = "test_user_b_" + Date.now();
+const C = "test_user_c_" + Date.now();
+const D = "test_user_d_" + Date.now();
 const reg = (id: string, maquina: string) => ({ id, fecha: "2026-11-10", maquina, sets: [{ peso: 60, reps: 10 }] });
 
 let hayBD = true;
 beforeAll(async () => {
   try {
-    await prisma.user.createMany({ data: [A, B].map((id) => ({ id, name: id, email: id + "@test.invalid" })) });
+    await prisma.user.createMany({ data: [A, B, C, D].map((id) => ({ id, name: id, email: id + "@test.invalid" })) });
   } catch {
     hayBD = false;
   }
 });
 afterAll(async () => {
-  if (hayBD) await prisma.user.deleteMany({ where: { id: { in: [A, B] } } });
+  if (hayBD) await prisma.user.deleteMany({ where: { id: { in: [A, B, C, D] } } });
   await prisma.$disconnect();
 });
 
@@ -102,5 +105,47 @@ describe("validación de entrada", () => {
     expect(s.activo).toBe(0);
     expect(s.ejercicios[0].filas[0]).toEqual({ peso: "62,5", reps: "", rir: 2, hecha: true });
     expect(limpiarSesion({ ejercicios: [{ maquina: "", filas: [] }] })).toBeNull();
+  });
+});
+
+describe("plan y asistentes conectados", () => {
+  const hoy = hoyISO();
+  const propuesta = (nombre: string, n = 1) => ({ nombre, estado: "activo", dias: [{ fecha: sumarDias(hoy, n), nombre, ejercicios: [{ maquina: "Press banca", series: 3, repMin: 6, repMax: 10, rir: 2 }] }] });
+  it("lo que llega de la IA es siempre borrador y solo lo ve y lo activa su dueño", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    const p = await repo.crearBorrador(C, propuesta("Mío"));
+    expect(p.estado).toBe("borrador");
+    expect(await repo.cargarPlanes(D)).toEqual([]);
+    await expect(repo.activarPlan(D, p.id, hoy)).rejects.toThrow();
+    await repo.borrarPlan(D, p.id);
+    const tras = await repo.activarPlan(C, p.id, hoy);
+    expect(tras.map((x) => x.estado)).toEqual(["activo"]);
+    await expect(repo.activarPlan(C, p.id, hoy)).rejects.toThrow(); // dos pulsaciones no lo aplican dos veces
+  });
+  it("«sustituye» no puede borrar el plan activo", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    await repo.crearBorrador(C, propuesta("Otro", 3), "calendario");
+    expect((await repo.cargarPlanes(C)).map((x) => x.estado).sort()).toEqual(["activo", "borrador"]);
+  });
+  it("hay un tope de borradores aunque lleguen a la vez", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    const r = await Promise.allSettled(Array.from({ length: 9 }, (_, i) => repo.crearBorrador(D, propuesta("P" + i))));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(5);
+  });
+  it("mover y quitar solo afecta a quien lo pide", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    await repo.moverDiaPlan(D, sumarDias(hoy, 1), null);
+    const cal = (await repo.moverDiaPlan(C, sumarDias(hoy, 1), sumarDias(hoy, 2))).find((x) => x.estado === "activo");
+    expect(cal?.dias.map((d) => d.fecha)).toEqual([sumarDias(hoy, 2)]);
+  });
+  it("desconectar un asistente no toca el permiso de otra persona", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    const clientId = "cliente_" + C;
+    await prisma.oauthClient.create({ data: { id: clientId, clientId, name: "Prueba" } });
+    await prisma.oauthConsent.createMany({ data: [C, D].map((userId) => ({ id: "c_" + userId, clientId, userId, scopes: ["gym:leer"] })) });
+    await repo.desconectar(C, clientId);
+    expect(await repo.permisosVigentes(C, clientId)).toEqual([]);
+    expect(await repo.permisosVigentes(D, clientId)).toEqual(["gym:leer"]);
+    await prisma.oauthClient.delete({ where: { clientId } });
   });
 });

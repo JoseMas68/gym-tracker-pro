@@ -283,3 +283,42 @@ button.info:hover{background:var(--panel2)}
 .toast button{min-height:44px;padding:7px 14px}
 body.light .toast button{background:#0000001a}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* ===== Plan ===== */
+.aviso-plan{margin-bottom:16px;display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none;min-height:56px;border-color:var(--primary)}
+.aviso-plan span{flex:1;min-width:0}.aviso-plan b,.aviso-plan small{display:block}
+.aviso-plan small{color:var(--muted);font-size:var(--fs-1)}
+.cal-cab{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.cal-cab h2{flex:1;margin:0;text-align:center}
+.cal-cab h2::first-letter{text-transform:uppercase}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.cal .dow{text-align:center;color:var(--muted);font-size:var(--fs-1);padding-bottom:2px}
+.cal .celda{min-height:52px;border-radius:10px;border:1px solid var(--border-soft);background:transparent;color:var(--muted);padding:5px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:var(--fs-1);min-width:0;font-family:inherit}
+.cal button.celda{background:var(--panel2);border-color:var(--campo-bd);color:var(--text);font-weight:700;cursor:pointer}
+.cal .celda.hoy{box-shadow:0 0 0 2px var(--primary)}
+.cal button.celda[aria-pressed=true]{outline:3px solid var(--text);outline-offset:1px}
+.cal .celda small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:11px}
+.cal .celda .ic{width:16px;height:16px}
+.cal .hecho .ic,.dia-estado.hecho{color:var(--green)}
+.cal .saltado .ic,.dia-estado.saltado{color:var(--orange)}
+@media(max-width:560px){.cal .celda small{display:none}}
+.dia-det{margin-top:18px;padding-top:16px;border-top:1px solid var(--border-soft)}
+.dia-det h3{margin:0;font-size:var(--fs-3)}
+.dia-estado{font-weight:700}
+.lista-ej{list-style:none;margin:10px 0 0;padding:0}
+.lista-ej li{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid var(--border-soft);font-size:var(--fs-2)}
+.lista-ej li:first-child{border-top:0}
+.lista-ej span{color:var(--muted);text-align:right;flex:none}
+.borrador details{border-top:1px solid var(--border-soft)}
+.borrador summary{min-height:44px;display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:700;font-size:var(--fs-2)}
+.borrador summary>.ic{margin-left:auto;transition:transform .15s}
+.borrador details[open] summary>.ic{transform:rotate(180deg)}
+.borrador summary::-webkit-details-marker{display:none}
+.borrador summary span{color:var(--muted);font-weight:400}
+.borrador .nota{white-space:pre-line;font-size:var(--fs-2)}
+.revisar{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-tx);border-radius:12px;padding:12px 14px;margin:14px 0;font-size:var(--fs-2)}
+.revisar ul{margin:6px 0 0;padding-left:18px}.revisar li{margin-top:4px}
+.permisos{margin:14px 0;padding-left:20px;font-size:var(--fs-2)}.permisos li{margin-top:8px}
+.auth-card .form-actions .btn{flex:1}
+/* Con «Plan» son nueve pestañas: se aprietan para que quepan en 1200 px */
+@media(min-width:821px){nav .nav-btn{padding-left:10px;padding-right:10px;gap:7px}}

@@ -3,12 +3,13 @@
 // y pasa a una cola (lib/gym/pendientes.ts) que se guarda en el dispositivo y se envía a la BD con
 // acciones de servidor. Si el envío falla se reintenta: nada se pierde por quedarse sin cobertura.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { guardarAjustes, guardarCambiosHistorial, guardarEjercicios, guardarMedidas, guardarRutinas, guardarSesion } from "@/actions/gym";
+import { activarPlan, borrarPlan, cargarPlanes, guardarAjustes, guardarCambiosHistorial, guardarEjercicios, guardarMedidas, guardarRutinas, guardarSesion, moverDiaPlan } from "@/actions/gym";
 import { crearCatalogo, type Catalogo, type Ejercicio } from "@/lib/gym/catalogo";
-import type { Registro } from "@/lib/gym/core";
+import { hoyISO, type Registro } from "@/lib/gym/core";
 import type { Medida } from "@/lib/gym/medidas";
 import { aplicarPendientes, confirmar, contarPendientes, diferencias, leerPendientes, partir, sinPendientes, type Pendientes, type SesionLocal, revertir } from "@/lib/gym/pendientes";
 import type { Ajustes, EstadoApp } from "@/lib/gym/estado";
+import { rutinaDeDia, type DiaPlan, type Plan } from "@/lib/gym/plan";
 import { crearSesion, rutinasPorDefecto, type Rutina, type Sesion } from "@/lib/gym/rutinas";
 import { useUI } from "./ui";
 
@@ -29,6 +30,9 @@ type Store = EstadoApp & {
   setAjustes: (p: Partial<Ajustes>) => void;
   elegirRutina: (id: string) => void;
   empezarEntrenoDe: (r: Rutina) => void;
+  empezarDia: (d: DiaPlan) => void;
+  /** Cambios en el plan: necesitan conexión. Devuelven si se han guardado. */
+  plan: { activar: (id: string) => Promise<boolean>; descartar: (id: string) => Promise<boolean>; mover: (de: string, a: string | null) => Promise<boolean> };
   snapshot: () => EstadoApp;
   ofrecerDeshacer: (msg: string, snap: EstadoApp, tiempo?: number) => void;
   // estado de paso entre pantallas
@@ -286,6 +290,46 @@ export function GymProvider({ inicial, usuario, children }: { inicial: EstadoApp
     [setSesion, ui],
   );
 
-  const valor: Store = { ...estado, usuario, claro, cat, guardado, sincronizar, setMedidas, setPropios, rutinaActiva, setDatos, setRutinas, setSesion, setAjustes, elegirRutina, empezarEntrenoDe, snapshot, ofrecerDeshacer, ejProgreso, setEjProgreso };
+  const empezarDia = useCallback(
+    (d: DiaPlan) => {
+      setSesion(crearSesion(ref.current.datos, rutinaDeDia(d), false, d.descarga ? "descarga" : "carga"), { ya: true });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [setSesion],
+  );
+  // El plan lo puede cambiar también la IA, así que manda siempre lo que devuelve el servidor.
+  const plan = useMemo(() => {
+    const con = async (accion: () => Promise<Plan[]>) => {
+      try {
+        const planes = await accion();
+        commit({ ...ref.current, planes });
+        return true;
+      } catch {
+        ui.toast("No se pudo cambiar el plan. Revisa la conexión e inténtalo de nuevo.", "err");
+        return false;
+      }
+    };
+    return {
+      activar: (id: string) => con(() => activarPlan(id, hoyISO())),
+      descartar: (id: string) => con(() => borrarPlan(id)),
+      mover: (de: string, a: string | null) => con(() => moverDiaPlan(de, a)),
+    };
+  }, [commit, ui]);
+  // Al volver a la app (por ejemplo, desde el asistente) se miran las propuestas nuevas.
+  useEffect(() => {
+    let vez = 0;
+    const mirar = async () => {
+      if (document.visibilityState !== "visible") return;
+      const esta = ++vez;
+      try {
+        const planes = await cargarPlanes();
+        if (esta === vez && JSON.stringify(planes) !== JSON.stringify(ref.current.planes)) commit({ ...ref.current, planes });
+      } catch {} // sin conexión se queda lo que había
+    };
+    document.addEventListener("visibilitychange", mirar);
+    return () => document.removeEventListener("visibilitychange", mirar);
+  }, [commit]);
+
+  const valor: Store = { ...estado, usuario, claro, cat, guardado, sincronizar, setMedidas, setPropios, rutinaActiva, setDatos, setRutinas, setSesion, setAjustes, elegirRutina, empezarEntrenoDe, empezarDia, plan, snapshot, ofrecerDeshacer, ejProgreso, setEjProgreso };
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

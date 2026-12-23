@@ -2,6 +2,10 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { headers } from "next/headers";
 import { prisma } from "./prisma";
 
@@ -18,6 +22,13 @@ const correosPermitidos = (process.env.SIGNUP_ALLOWED_EMAILS || "")
   .split(",")
   .map((x) => x.trim().toLowerCase())
   .filter(Boolean);
+
+const urlApp = (process.env.BETTER_AUTH_URL || "http://localhost:3100").replace(/\/+$/, "");
+/** Dirección del servidor MCP: es la que se pega en el asistente de IA y a la que quedan atados los accesos. */
+export const URL_MCP = urlApp + "/api/mcp";
+/** Lo que puede pedir un asistente. Ninguno permite tocar entrenos guardados ni la cuenta. */
+export const PERMISO_LEER = "gym:leer";
+export const PERMISO_PROPONER = "gym:proponer";
 
 export const auth = betterAuth({
   telemetry: { enabled: false },
@@ -65,7 +76,27 @@ export const auth = betterAuth({
     },
   },
   advanced: { useSecureCookies: enProduccion },
-  plugins: [nextCookies()],
+  // /token daría un JWT de sesión firmado con la misma clave que los accesos del MCP: no se usa y se cierra.
+  disabledPaths: ["/token"],
+  plugins: [
+    jwt({ disableSettingJwtHeader: true }),
+    // Servidor OAuth para conectar asistentes de IA. No hay registro libre de aplicaciones: cada una se
+    // identifica con su documento público (CIMD), que es como lo hace Claude.
+    // Al compilar sin base de datos avisa de que no puede guardar `resources`: es normal, lo repite al arrancar.
+    mcp({
+      loginPage: "/login",
+      consentPage: "/autorizar",
+      resource: URL_MCP,
+      // Con los permisos escritos: si faltan, el plugin guarda un nulo que Prisma no admite en una lista.
+      resources: [{ identifier: URL_MCP, name: "Gym Tracker PRO", allowedScopes: ["offline_access", PERMISO_LEER, PERMISO_PROPONER] }],
+      scopes: ["offline_access", PERMISO_LEER, PERMISO_PROPONER],
+      accessTokenExpiresIn: 60 * 60,
+      refreshTokenExpiresIn: 60 * 60 * 24 * 30,
+      clientPrivileges: () => false, // nadie da de alta aplicaciones a mano desde su cuenta
+    }),
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    nextCookies(), // siempre el último
+  ],
 });
 
 /** Sesión validada contra la BD, o null. */

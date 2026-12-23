@@ -5,12 +5,13 @@ import { useEffect } from "react";
 import { Ic } from "@/components/icons";
 
 const ENLACES = [
+  { r: "/plan", i: "calendar", t: "Plan", d: "Calendario y propuestas de tu asistente de IA" },
   { r: "/rutina", i: "list", t: "Rutina", d: "Planifica tus días de entrenamiento" },
   { r: "/musculos", i: "pulse", t: "Músculos", d: "Series efectivas por semana y mapa de fatiga" },
   { r: "/cuerpo", i: "scale", t: "Cuerpo", d: "Peso, medidas y fuerza relativa" },
   { r: "/ejercicios", i: "dumbbell", t: "Ejercicios", d: "Catálogo, músculos y duplicados" },
   { r: "/herramientas", i: "sliders", t: "Herramientas", d: "Copia de seguridad, descanso y apariencia" },
-  { r: "/cuenta", i: "user", t: "Cuenta", d: "Nombre, contraseña y sesiones abiertas" },
+  { r: "/cuenta", i: "user", t: "Cuenta", d: "Nombre, contraseña, sesiones y asistentes conectados" },
 ];
 export default function PaginaMas() {
   // Este menú solo existe en el móvil: con pantalla ancha todo está ya en la barra de arriba.

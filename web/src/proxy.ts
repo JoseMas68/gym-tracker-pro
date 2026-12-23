@@ -4,7 +4,8 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
-const PUBLICAS = ["/login", "/signup"];
+// /autorizar comprueba ella misma la sesión, para no perder la petición del asistente al pasar por /login.
+const PUBLICAS = ["/login", "/signup", "/autorizar"];
 
 function csp(nonce: string): string {
   const dev = process.env.NODE_ENV === "development";
@@ -43,6 +44,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Todo menos la API de autenticación (JSON, con sus propias protecciones) y los estáticos.
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  // Todo menos la API (JSON, con sus propias protecciones), los metadatos OAuth públicos y los estáticos.
+  matcher: ["/((?!api|\\.well-known|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

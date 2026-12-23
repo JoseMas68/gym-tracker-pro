@@ -15,7 +15,7 @@ const ERRORES: Record<string, string> = {
   TOO_MANY_REQUESTS: "Demasiados intentos. Espera un minuto y vuelve a probar.",
 };
 
-export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; registroAbierto: boolean }) {
+export function AuthForm({ modo, registroAbierto, consulta = "", aviso }: { modo: "login" | "signup"; registroAbierto: boolean; consulta?: string; aviso?: string }) {
   const router = useRouter();
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
@@ -36,6 +36,8 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
       setEnviando(false);
       return;
     }
+    // Si se entra para conectar un asistente de IA, Better Auth lleva solo a la pantalla de permisos.
+    if (res.data && "redirect" in res.data && res.data.redirect && "url" in res.data && res.data.url) return;
     router.replace("/");
     router.refresh();
   }
@@ -48,6 +50,7 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
           <div className="logo">Gym Tracker Pro</div>
         </div>
         <h1 className="section-title">{alta ? "Crear cuenta" : "Iniciar sesión"}</h1>
+        {aviso && <p className="ayuda">{aviso}</p>}
         {error && <div className="auth-error" role="alert">{error}</div>}
         {alta && (
           <div className="field">
@@ -67,9 +70,9 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
         </div>
         <button className="btn block" type="submit" disabled={enviando}>{enviando ? "Un momento…" : alta ? "Crear cuenta" : "Entrar"}</button>
         {alta ? (
-          <p className="auth-alt">¿Ya tienes cuenta? <Link href="/login">Inicia sesión</Link></p>
+          <p className="auth-alt">¿Ya tienes cuenta? <Link href={"/login" + consulta}>Inicia sesión</Link></p>
         ) : (
-          registroAbierto && <p className="auth-alt">¿No tienes cuenta? <Link href="/signup">Créala</Link></p>
+          registroAbierto && <p className="auth-alt">¿No tienes cuenta? <Link href={"/signup" + consulta}>Créala</Link></p>
         )}
       </form>
     </div>

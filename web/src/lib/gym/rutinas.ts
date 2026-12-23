@@ -2,10 +2,10 @@
 import { type Registro, estimarRM, grupoDe, hoyISO, lunesDe, num, nuevoId, ordenarDesc, pl, recordEjercicio, sesionesEjercicio, ultimaEjecucion, volumen } from "./core";
 import { seriesEfectivas } from "./efectivas";
 
-export type EjercicioRutina = { maquina: string; musculo: string; series: number; repMin: number; repMax: number };
+export type EjercicioRutina = { maquina: string; musculo: string; series: number; repMin: number; repMax: number; /** RIR objetivo; solo lo traen los días del plan */ rir?: number };
 export type Rutina = { id: string; nombre: string; ejercicios: EjercicioRutina[] };
 export type Fila = { peso: number | string; reps: number | string; rir: number | string; hecha: boolean; pr?: "peso" | "rm"; /** Valor propuesto por la app que el usuario aún no ha tocado ni confirmado */ sug?: boolean };
-export type EjercicioSesion = { maquina: string; musculo: string; repMin: number; repMax: number; seriesObjetivo: number; filas: Fila[] };
+export type EjercicioSesion = { maquina: string; musculo: string; repMin: number; repMax: number; seriesObjetivo: number; rir?: number; filas: Fila[] };
 export type Sesion = { id: string; rutinaId: string; nombre: string; fecha: string; inicio: number; tipoSemana: string; activo: number; ejercicios: EjercicioSesion[] };
 
 export const RUTINAS_DEFECTO: Rutina[] = [
@@ -30,6 +30,8 @@ export const RUTINAS_DEFECTO: Rutina[] = [
 ];
 export const rutinasPorDefecto = (): Rutina[] => JSON.parse(JSON.stringify(RUTINAS_DEFECTO));
 
+const rirObjetivo = (v: unknown): { rir?: number } => (typeof v === "number" && v >= 0 && v <= 10 ? { rir: Math.round(v) } : {});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function limpiarRutina(r: any): Rutina | null {
   if (!r || typeof r !== "object" || !Array.isArray(r.ejercicios)) return null;
@@ -47,6 +49,7 @@ export function limpiarRutina(r: any): Rutina | null {
           series: Math.max(1, Math.min(20, Math.round(num(e.series, 3)))),
           repMin,
           repMax: Math.max(repMin, Math.round(num(e.repMax, 12))),
+          ...rirObjetivo(e.rir),
         };
       })
       .filter(Boolean)
@@ -73,6 +76,7 @@ export function limpiarSesion(x: any): Sesion | null {
       repMin,
       repMax: Math.max(repMin, Math.min(100, Math.round(num(e.repMax, 12)))),
       seriesObjetivo: Math.max(1, Math.min(20, Math.round(num(e.seriesObjetivo, 3)))),
+      ...rirObjetivo(e.rir),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       filas: e.filas.slice(0, 60).map((f: any) => {
         const fila: Fila = { peso: celda(f?.peso), reps: celda(f?.reps), rir: celda(f?.rir), hecha: !!f?.hecha };
@@ -107,8 +111,8 @@ export function rutinaSugerida(datos: Registro[], rutinas: Rutina[], activa: Rut
 }
 
 // ---------- Periodización y progresión ----------
-export function semanaActual(): { tipo: "carga" | "descarga"; numero: number } {
-  const lunes = lunesDe(hoyISO());
+export function semanaActual(hoy = hoyISO()): { tipo: "carga" | "descarga"; numero: number } {
+  const lunes = lunesDe(hoy);
   const idx = Math.floor(new Date(lunes + "T00:00:00").getTime() / (7 * 86400000));
   return { tipo: idx % 4 === 3 ? "descarga" : "carga", numero: (idx % 4) + 1 };
 }
@@ -148,8 +152,9 @@ export function planSeries(datos: Registro[], ex: EjercicioRutina, opt: { descar
   }
   return Array.from({ length: n }, () => ({ peso: peso ?? "", reps: reps ?? "", rir: "", hecha: false, ...(peso !== null && { sug: true }) }));
 }
-export function crearSesion(datos: Registro[], r: Rutina, periodizar = true): Sesion {
-  const sem = periodizar ? semanaActual() : { tipo: "carga" as const };
+/** `tipo` fija la semana de carga o descarga (lo usa el plan, que trae la suya); si falta, manda la periodización. */
+export function crearSesion(datos: Registro[], r: Rutina, periodizar = true, tipo?: "carga" | "descarga"): Sesion {
+  const sem = tipo ? { tipo } : periodizar ? semanaActual() : { tipo: "carga" as const };
   return {
     id: nuevoId("ses"),
     rutinaId: r.id,
@@ -164,6 +169,7 @@ export function crearSesion(datos: Registro[], r: Rutina, periodizar = true): Se
       repMin: e.repMin,
       repMax: e.repMax,
       seriesObjetivo: e.series,
+      ...rirObjetivo(e.rir),
       filas: planSeries(datos, e, { descarga: sem.tipo === "descarga", estancado: estaEstancado(datos, e.maquina) }),
     })),
   };

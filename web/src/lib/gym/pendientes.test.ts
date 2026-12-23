@@ -5,7 +5,7 @@ import { AJUSTES_DEFECTO, type EstadoApp } from "./estado";
 import { aplicarPendientes, confirmar, contarPendientes, diferencias, leerPendientes, partir, revertir, sinPendientes } from "./pendientes";
 
 const reg = (id: string, peso = 60, updatedAt?: string): Registro => limpiarRegistro({ id, fecha: "2026-12-10", maquina: "Leg Press", sets: [{ peso, reps: 10 }], updatedAt })!;
-const estado = (datos: Registro[]): EstadoApp => ({ datos, rutinas: [], sesion: null, ajustes: { ...AJUSTES_DEFECTO }, medidas: [], propios: [] });
+const estado = (datos: Registro[]): EstadoApp => ({ datos, rutinas: [], sesion: null, ajustes: { ...AJUSTES_DEFECTO }, medidas: [], propios: [], planes: [] });
 const id = (x: Registro) => x.id;
 
 describe("cola de cambios", () => {

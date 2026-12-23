@@ -8,6 +8,7 @@ import { useUI } from "@/components/ui";
 import { diasEntre, fmt, fmtFecha, hace, hoyISO, lunesDe, obtenerPR, ordenarDesc, pl, prsRecientes, sumarDias, type Record_ } from "@/lib/gym/core";
 import { resumenSeries } from "@/lib/gym/efectivas";
 import { serieMedida } from "@/lib/gym/medidas";
+import { cumplimiento } from "@/lib/gym/plan";
 import { rutinaSugerida, semanaActual, seriesHechas } from "@/lib/gym/rutinas";
 import { agruparSesiones } from "@/lib/gym/sesiones";
 
@@ -22,7 +23,7 @@ function Comparado({ actual, anterior, descarga }: { actual: number; anterior: n
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 export default function Inicio() {
-  const { datos, sesion, rutinas, rutinaActiva, ajustes, cat, medidas, elegirRutina, empezarEntrenoDe, setEjProgreso } = useGym();
+  const { datos, sesion, rutinas, rutinaActiva, ajustes, cat, medidas, planes, elegirRutina, empezarEntrenoDe, empezarDia, setEjProgreso } = useGym();
   const ui = useUI();
   const router = useRouter();
   const [dia, setDia] = useState<string | null>(null);
@@ -63,6 +64,14 @@ export default function Inicio() {
     router.push("/entrenamiento");
   };
 
+  // El plan activo manda sobre la rotación de rutinas mientras le queden días.
+  const cal = planes.find((p) => p.estado === "activo" && p.hasta >= hoy);
+  const estados = cal ? cumplimiento(cal, sesiones, hoy) : {};
+  const diaHoy = cal?.dias.find((d) => d.fecha === hoy),
+    proximo = cal?.dias.find((d) => d.fecha > hoy && estados[d.fecha] === "pendiente");
+  const borradores = planes.filter((p) => p.estado === "borrador");
+  const despues = proximo ? "Lo siguiente: " + proximo.nombre + ", " + fmtFecha(proximo.fecha) + "." : "Es el último entreno del plan.";
+
   let hero;
   if (sesion) {
     const hechas = sesion.ejercicios.reduce((a, e) => a + seriesHechas(e), 0),
@@ -71,6 +80,20 @@ export default function Inicio() {
       <div className="card hero live">
         <div><h2>{sesion.nombre}, en curso</h2><p>{hechas} de {pl(total, "serie hecha", "series hechas")}</p></div>
         <Link href="/entrenamiento" className="btn"><Ic n="play" />Continuar</Link>
+      </div>
+    );
+  } else if (cal && diaHoy && estados[hoy] !== "hecho") {
+    hero = (
+      <div className="card hero">
+        <div><h2>Hoy toca {diaHoy.nombre}</h2><p>{pl(diaHoy.ejercicios.length, "ejercicio", "ejercicios")}{diaHoy.descarga ? " · semana de descarga" : ""} · <Link href="/plan">Ver el plan</Link></p></div>
+        <button type="button" className="btn" onClick={() => { empezarDia(diaHoy); router.push("/entrenamiento"); }}><Ic n="play" />Empezar entreno</button>
+      </div>
+    );
+  } else if (cal) {
+    hero = (
+      <div className="card hero">
+        <div><h2>{diaHoy ? "Hoy ya has cumplido" : "Hoy toca descanso"}</h2><p>{despues}</p></div>
+        <Link href="/plan" className="btn secondary"><Ic n="calendar" />Ver el plan</Link>
       </div>
     );
   } else if (!datos.length) {
@@ -111,6 +134,9 @@ export default function Inicio() {
     <section className="page active">
       <h1 className="page-title sr-only">Inicio</h1>
       {hero}
+      {borradores.length > 0 && (
+        <Link href="/plan" className="card aviso-plan"><Ic n="calendar" /><span><b>{borradores.length === 1 ? "Tienes una propuesta por revisar" : "Tienes " + borradores.length + " propuestas por revisar"}</b><small>{borradores.map((p) => p.nombre).join(" · ")}</small></span><Ic n="chev-r" /></Link>
+      )}
       {datos.length > 0 && (
         <div className="kpis">
           <Link href="/musculos" className="kpi"><div className="k">Series efectivas esta semana</div><div className="v">{sem.efectivas}</div><Comparado actual={sem.efectivas} anterior={semAnt.efectivas} descarga={descarga} /></Link>

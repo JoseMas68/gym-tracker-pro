@@ -4,10 +4,11 @@ import "server-only";
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { limpiarRegistro, type Registro } from "@/lib/gym/core";
+import { diasEntre, hoyISO, limpiarRegistro, nuevoId, type Registro } from "@/lib/gym/core";
 import { limpiarEjercicio, type Ejercicio } from "@/lib/gym/catalogo";
 import { limpiarMedida, type Medida } from "@/lib/gym/medidas";
 import { AJUSTES_DEFECTO, type Ajustes, type EstadoApp } from "@/lib/gym/estado";
+import { MAX_BORRADORES, activar, fechaValida, limpiarPlan, moverDia, type Plan } from "@/lib/gym/plan";
 import { limpiarRutina, limpiarSesion, rutinasPorDefecto, type Rutina, type Sesion } from "@/lib/gym/rutinas";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -55,12 +56,13 @@ const mapaBool = (v: unknown): Record<string, boolean> => {
 
 /** Carga todo el estado del usuario. Si es su primera vez, le crea las rutinas por defecto. */
 export async function cargarEstado(userId: string): Promise<EstadoApp> {
-  const [ws, rs, st, ms, es] = await Promise.all([
+  const [ws, rs, st, ms, es, planes] = await Promise.all([
     prisma.workout.findMany({ where: { userId }, orderBy: [{ fecha: "asc" }, { createdAt: "asc" }] }),
     prisma.routine.findMany({ where: { userId }, orderBy: { orden: "asc" } }),
     prisma.userState.findUnique({ where: { userId } }),
     prisma.bodyMeasurement.findMany({ where: { userId }, orderBy: { fecha: "asc" } }),
     prisma.exercise.findMany({ where: { userId }, orderBy: { nombre: "asc" } }),
+    cargarPlanes(userId),
   ]);
   let rutinas = rs.map((r) => limpiarRutina({ id: r.id, nombre: r.nombre, ejercicios: r.ejercicios })).filter(Boolean) as Rutina[];
   if (!rutinas.length) {
@@ -88,6 +90,7 @@ export async function cargarEstado(userId: string): Promise<EstadoApp> {
     ajustes,
     medidas: ms.map(limpiarMedida).filter(Boolean) as Medida[],
     propios: es.map(limpiarEjercicio).filter(Boolean) as Ejercicio[],
+    planes,
   };
 }
 
@@ -183,5 +186,89 @@ export async function guardarAjustes(userId: string, parcial: unknown): Promise<
     ...(a.periodizar !== undefined && { periodizar: a.periodizar }),
   };
   await prisma.userState.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+  return { ok: true };
+}
+
+// ---------- Plan ----------
+type Tx = Prisma.TransactionClient;
+const leerPlanes = async (db: Tx, userId: string): Promise<Plan[]> =>
+  (await db.plan.findMany({ where: { userId }, orderBy: { createdAt: "desc" } })).map(limpiarPlan).filter((p): p is Plan => !!p);
+/** Un cambio de plan a la vez por usuario: así dos dispositivos, o la app y la IA, no se pisan. */
+const conPlanes = <T,>(userId: string, fn: (db: Tx) => Promise<T>): Promise<T> =>
+  prisma.$transaction(async (db) => {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"plan:" + userId}))`;
+    return fn(db);
+  });
+const filaPlan = (userId: string, p: Plan) => ({ ...p, userId, dias: json(p.dias) });
+
+export const cargarPlanes = (userId: string): Promise<Plan[]> => leerPlanes(prisma, userId);
+
+/** El día lo pone el dispositivo (su zona horaria), pero solo se admite si cuadra con el del servidor. */
+function diaDeHoy(hoy: unknown): string {
+  if (!fechaValida(hoy) || Math.abs(diasEntre(hoyISO(), hoy)) > 1) throw new Error("Fecha no válida");
+  return hoy;
+}
+const escribirCalendario = async (db: Tx, userId: string, p: Plan | null) => {
+  await db.plan.deleteMany({ where: { userId, estado: "activo" } });
+  if (p) await db.plan.create({ data: filaPlan(userId, p) });
+};
+/** Pasa un borrador al calendario. Solo se llama desde la app, nunca desde el MCP. */
+export async function activarPlan(userId: string, id: unknown, hoy: unknown): Promise<Plan[]> {
+  const dia = diaDeHoy(hoy);
+  return conPlanes(userId, async (db) => {
+    const planes = await leerPlanes(db, userId);
+    const propuesta = planes.find((p) => p.id === id && p.estado === "borrador");
+    const nuevo = propuesta && activar(planes.find((p) => p.estado === "activo") ?? null, propuesta, dia);
+    if (!nuevo) throw new Error("Ese plan ya no se puede activar");
+    await db.plan.deleteMany({ where: { userId, id: propuesta.id } });
+    await escribirCalendario(db, userId, nuevo);
+    return leerPlanes(db, userId);
+  });
+}
+export async function borrarPlan(userId: string, id: unknown): Promise<Plan[]> {
+  await prisma.plan.deleteMany({ where: { userId, id: z.string().max(60).parse(id) } });
+  return cargarPlanes(userId);
+}
+/** Mueve (o quita, con `a` null) un entreno del calendario. */
+export async function moverDiaPlan(userId: string, de: unknown, a: unknown): Promise<Plan[]> {
+  if (!fechaValida(de) || (a !== null && !fechaValida(a))) throw new Error("Fecha no válida");
+  return conPlanes(userId, async (db) => {
+    const cal = (await leerPlanes(db, userId)).find((p) => p.estado === "activo");
+    if (cal?.dias.some((d) => d.fecha === de)) await escribirCalendario(db, userId, moverDia(cal, de, a));
+    return leerPlanes(db, userId);
+  });
+}
+/** Guarda una propuesta de la IA. Siempre como borrador, sea lo que sea lo que llegue. */
+export async function crearBorrador(userId: string, x: object, sustituye?: string): Promise<Plan> {
+  const p = limpiarPlan({ ...x, id: nuevoId("plan"), estado: "borrador" });
+  if (!p) throw new Error("La propuesta no tiene ningún entreno válido");
+  return conPlanes(userId, async (db) => {
+    if (sustituye) await db.plan.deleteMany({ where: { userId, id: sustituye, estado: "borrador" } });
+    if ((await db.plan.count({ where: { userId, estado: "borrador" } })) >= MAX_BORRADORES)
+      throw new Error("Ya hay " + MAX_BORRADORES + " borradores sin revisar. Sustituye uno o pide que se descarten en la app.");
+    await db.plan.create({ data: filaPlan(userId, p) });
+    return p;
+  });
+}
+
+// ---------- Asistentes de IA conectados ----------
+export type Conexion = { clientId: string; nombre: string; desde: string | null; puedeProponer: boolean };
+export async function listarConexiones(userId: string): Promise<Conexion[]> {
+  const cs = await prisma.oauthConsent.findMany({ where: { userId }, include: { client: { select: { name: true } } }, orderBy: { createdAt: "desc" } });
+  return unicos(cs, (c) => c.clientId).map((c) => ({
+    clientId: c.clientId,
+    nombre: (c.client.name || "Aplicación sin nombre").slice(0, 60),
+    desde: c.createdAt?.toISOString() ?? null,
+    puedeProponer: c.scopes.includes("gym:proponer"),
+  }));
+}
+/** Permisos vigentes de una aplicación. Se consulta en cada petición: el acceso firmado por sí solo no basta. */
+export async function permisosVigentes(userId: string, clientId: string): Promise<string[]> {
+  const cs = await prisma.oauthConsent.findMany({ where: { userId, clientId, client: { NOT: { disabled: true } } }, select: { scopes: true } });
+  return cs.flatMap((c) => c.scopes);
+}
+export async function desconectar(userId: string, clientId: unknown): Promise<{ ok: true }> {
+  const where = { userId, clientId: z.string().min(1).max(2000).parse(clientId) };
+  await prisma.$transaction([prisma.oauthConsent.deleteMany({ where }), prisma.oauthAccessToken.deleteMany({ where }), prisma.oauthRefreshToken.deleteMany({ where })]);
   return { ok: true };
 }

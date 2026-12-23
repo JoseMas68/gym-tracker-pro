@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ConexionIA } from "@/components/conexion-ia";
 import { clavePendientes, useGym } from "@/components/store";
 import { useUI } from "@/components/ui";
 import { authClient, signOut } from "@/lib/auth-client";
@@ -140,6 +141,7 @@ export default function PaginaCuenta() {
           </div>
           <div className="form-actions"><button className="btn secondary" type="button" onClick={con("otras", cerrarOtras)} disabled={!!ocupado || sesiones.length < 2}>Cerrar las demás sesiones</button></div>
         </div>
+        <ConexionIA />
         <div className="card">
           <h2 className="section-title">Eliminar cuenta</h2>
           <p className="muted small-text" style={{ marginTop: -6 }}>Elimina tu cuenta y todos tus datos de forma definitiva.</p>

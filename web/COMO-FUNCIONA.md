@@ -39,6 +39,17 @@ La versión nueva guarda los datos en PostgreSQL, por usuario, y se entra con co
 
 Sobre la conexión: todo cambio que no llegue al servidor queda en una cola en el dispositivo, aunque cierres la app. Arriba aparece «Sin enviar» hasta que se confirma.
 
+### Plan mensual con tu asistente de IA
+
+Es opcional. En **Cuenta → Asistente de IA** está la dirección (`https://<dominio>/api/mcp`) que se pega en el asistente; en Claude, en Conectores → Añadir conector personalizado; en ChatGPT, en chatgpt.com/plugins → + → servidor MCP personalizado. Al conectarlo entras con tu cuenta y ves qué permisos pide.
+
+1. Le dices «quiero entrenar 4 días por semana, prepárame enero».
+2. Consulta tus entrenos, tu fatiga, tus récords y tus rutinas, y envía una propuesta.
+3. La propuesta aparece en **Plan** como borrador, con avisos si un músculo se queda corto, se pasa o no descansa.
+4. Si te gusta, la activas. Inicio dirá «Hoy toca…» y el calendario marcará lo hecho y lo que falte.
+
+El asistente no puede activar planes, cambiar ni borrar entrenos, ni tocar tu cuenta. Lo que consulta pasa por su proveedor. Se desconecta desde Cuenta y deja de tener acceso al momento.
+
 ## 4. Cómo está hecho
 
 Tecnologías: **Next.js 16** (React 19, TypeScript), **PostgreSQL** con **Prisma 7**, **Better Auth** para las cuentas y **Vitest** para los tests.

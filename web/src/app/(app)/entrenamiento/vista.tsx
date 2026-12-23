@@ -253,7 +253,7 @@ function EntrenoEnCurso({ sesion, alTerminar }: { sesion: Sesion; alTerminar: (r
             <div className={"ex-card" + (abierto ? " active" : "") + (h === t ? " finished" : "")} key={ei}>
               <button type="button" className="ex-head" aria-expanded={abierto} onClick={() => cambiar((s) => { s.activo = abierto ? -1 : ei; })}>
                 <div className="tt">
-                  <b>{e.maquina}<span className="target">{e.repMin}-{e.repMax} reps</span></b>
+                  <b>{e.maquina}<span className="target">{e.repMin}-{e.repMax} reps{e.rir !== undefined && " · RIR " + e.rir}</span></b>
                   <small>{e.musculo || grupoDe(e.maquina)} · {h} de {pl(t, "serie", "series")}{estaEstancado(datos, e.maquina) && <span className="badge-warn">sin avances en 3 sesiones</span>}</small>
                 </div>
                 <span className="dots" aria-hidden="true">{e.filas.slice(0, 8).map((f, i) => <i key={i} className={f.hecha ? "on" : ""} />)}</span>
