@@ -65,7 +65,8 @@ export async function cargarEstado(userId: string): Promise<EstadoApp> {
   let rutinas = rs.map((r) => limpiarRutina({ id: r.id, nombre: r.nombre, ejercicios: r.ejercicios })).filter(Boolean) as Rutina[];
   if (!rutinas.length) {
     rutinas = rutinasPorDefecto();
-    await escribirRutinas(userId, rutinas);
+    // Tras el alta la pantalla puede cargarse dos veces a la vez: la segunda no debe chocar con la primera.
+    await prisma.routine.createMany({ data: filasRutina(userId, rutinas), skipDuplicates: true });
   }
   const ajustes: Ajustes = st
     ? {
@@ -105,10 +106,11 @@ export async function guardarCambiosHistorial(userId: string, upserts: unknown[]
   return { ok: true };
 }
 
+const filasRutina = (userId: string, rutinas: Rutina[]) => rutinas.map((r, i) => ({ userId, id: r.id, nombre: r.nombre, orden: i, ejercicios: json(r.ejercicios) }));
 async function escribirRutinas(userId: string, rutinas: Rutina[]) {
   await prisma.$transaction([
     prisma.routine.deleteMany({ where: { userId } }),
-    prisma.routine.createMany({ data: rutinas.map((r, i) => ({ userId, id: r.id, nombre: r.nombre, orden: i, ejercicios: json(r.ejercicios) })) }),
+    prisma.routine.createMany({ data: filasRutina(userId, rutinas) }),
   ]);
 }
 export async function guardarRutinas(userId: string, rutinas: unknown): Promise<{ ok: true }> {

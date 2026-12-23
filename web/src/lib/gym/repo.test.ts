@@ -23,6 +23,16 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+describe("primera entrada", () => {
+  it("dos cargas a la vez tras registrarse no chocan al crear las rutinas iniciales", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    const cargas = await Promise.all(Array.from({ length: 6 }, () => repo.cargarEstado(A)));
+    const guardadas = await prisma.routine.count({ where: { userId: A } });
+    expect(guardadas).toBeGreaterThan(0);
+    cargas.forEach((e) => expect(e.rutinas).toHaveLength(guardadas));
+  });
+});
+
 describe("aislamiento entre usuarios", () => {
   it("cada usuario solo ve su historial, aunque los ids coincidan", async (ctx) => {
     if (!hayBD) return ctx.skip();
