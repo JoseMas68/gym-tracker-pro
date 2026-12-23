@@ -55,11 +55,11 @@ export function VideoTecnica({ nombre }: { nombre: string }) {
             <a href={busquedaYouTube(nombre)} target="_blank" rel="noopener"><span className="play-sm"><Ic n="play" /></span>Ver vídeos cortos de técnica (YouTube)</a>
           </div>
           <div className="field" style={{ margin: "14px 0 0" }}>
-            <label>Enlace del vídeo elegido (opcional)</label>
-            <input className="video-url" placeholder="https://youtube.com/shorts/…" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <label htmlFor="videoUrl">Enlace del vídeo elegido (opcional)</label>
+            <input id="videoUrl" className="video-url" placeholder="https://youtube.com/shorts/…" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} />
           </div>
           <div className="video-actions">
-            <button type="button" className="btn green" style={{ gridColumn: "1/-1" }} onClick={guardar}>Guardar vídeo</button>
+            <button type="button" className="btn" style={{ gridColumn: "1/-1" }} onClick={guardar}>Guardar vídeo</button>
           </div>
           <div className="video-meta">El vídeo se guarda en tu cuenta y lo verás en todos tus dispositivos.</div>
         </>

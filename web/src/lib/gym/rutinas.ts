@@ -1,9 +1,10 @@
 // Rutinas, periodización y entreno en curso.
-import { type Registro, estimarRM, grupoDe, hoyISO, lunesDe, num, nuevoId, ordenarDesc, recordEjercicio, sesionesEjercicio, ultimaEjecucion } from "./core";
+import { type Registro, estimarRM, grupoDe, hoyISO, lunesDe, num, nuevoId, ordenarDesc, pl, recordEjercicio, sesionesEjercicio, ultimaEjecucion, volumen } from "./core";
+import { seriesEfectivas } from "./efectivas";
 
 export type EjercicioRutina = { maquina: string; musculo: string; series: number; repMin: number; repMax: number };
 export type Rutina = { id: string; nombre: string; ejercicios: EjercicioRutina[] };
-export type Fila = { peso: number | string; reps: number | string; rir: number | string; hecha: boolean; pr?: "peso" | "rm" };
+export type Fila = { peso: number | string; reps: number | string; rir: number | string; hecha: boolean; pr?: "peso" | "rm"; /** Valor propuesto por la app que el usuario aún no ha tocado ni confirmado */ sug?: boolean };
 export type EjercicioSesion = { maquina: string; musculo: string; repMin: number; repMax: number; seriesObjetivo: number; filas: Fila[] };
 export type Sesion = { id: string; rutinaId: string; nombre: string; fecha: string; inicio: number; tipoSemana: string; activo: number; ejercicios: EjercicioSesion[] };
 
@@ -11,19 +12,19 @@ export const RUTINAS_DEFECTO: Rutina[] = [
  {id:'r_push',nombre:'Push (empuje)',ejercicios:[
   {maquina:'Press banca',musculo:'Pecho',series:4,repMin:6,repMax:10},
   {maquina:'Press inclinado mancuernas',musculo:'Pecho',series:3,repMin:8,repMax:12},
-  {maquina:'Deltoid Press',musculo:'Hombros',series:3,repMin:8,repMax:12},
+  {maquina:'Press de hombro en máquina',musculo:'Hombros',series:3,repMin:8,repMax:12},
   {maquina:'Elevaciones laterales',musculo:'Hombros',series:3,repMin:12,repMax:15},
   {maquina:'Extensión tríceps en polea',musculo:'Tríceps',series:3,repMin:10,repMax:15}]},
  {id:'r_pull',nombre:'Pull (tirón)',ejercicios:[
-  {maquina:'Lat Pulldown',musculo:'Espalda',series:4,repMin:8,repMax:12},
-  {maquina:'Pulley Row',musculo:'Espalda',series:3,repMin:8,repMax:12},
+  {maquina:'Jalón al pecho',musculo:'Espalda',series:4,repMin:8,repMax:12},
+  {maquina:'Remo en polea',musculo:'Espalda',series:3,repMin:8,repMax:12},
   {maquina:'Remo con mancuerna',musculo:'Espalda',series:3,repMin:8,repMax:12},
   {maquina:'Face pull',musculo:'Hombros',series:3,repMin:12,repMax:15},
-  {maquina:'Hammer Curl Biceps',musculo:'Bíceps',series:3,repMin:10,repMax:12}]},
+  {maquina:'Curl martillo',musculo:'Bíceps',series:3,repMin:10,repMax:12}]},
  {id:'r_pierna',nombre:'Pierna',ejercicios:[
-  {maquina:'Leg Press',musculo:'Cuádriceps',series:4,repMin:8,repMax:12},
-  {maquina:'Seated Leg Curling',musculo:'Isquiotibiales',series:3,repMin:10,repMax:12},
-  {maquina:'Leg Extension',musculo:'Cuádriceps',series:3,repMin:10,repMax:15},
+  {maquina:'Prensa de piernas',musculo:'Cuádriceps',series:4,repMin:8,repMax:12},
+  {maquina:'Curl femoral sentado',musculo:'Isquiotibiales',series:3,repMin:10,repMax:12},
+  {maquina:'Extensión de cuádriceps',musculo:'Cuádriceps',series:3,repMin:10,repMax:15},
   {maquina:'Aductor',musculo:'Aductores',series:3,repMin:12,repMax:15},
   {maquina:'Gemelos en máquina',musculo:'Gemelos',series:4,repMin:12,repMax:20}]}
 ];
@@ -76,6 +77,7 @@ export function limpiarSesion(x: any): Sesion | null {
       filas: e.filas.slice(0, 60).map((f: any) => {
         const fila: Fila = { peso: celda(f?.peso), reps: celda(f?.reps), rir: celda(f?.rir), hecha: !!f?.hecha };
         if (f?.pr === "peso" || f?.pr === "rm") fila.pr = f.pr;
+        if (f?.sug && !fila.hecha) fila.sug = true;
         return fila;
       }),
     });
@@ -144,10 +146,10 @@ export function planSeries(datos: Registro[], ex: EjercicioRutina, opt: { descar
       }
     }
   }
-  return Array.from({ length: n }, () => ({ peso: peso ?? "", reps: reps ?? "", rir: "", hecha: false }));
+  return Array.from({ length: n }, () => ({ peso: peso ?? "", reps: reps ?? "", rir: "", hecha: false, ...(peso !== null && { sug: true }) }));
 }
-export function crearSesion(datos: Registro[], r: Rutina): Sesion {
-  const sem = semanaActual();
+export function crearSesion(datos: Registro[], r: Rutina, periodizar = true): Sesion {
+  const sem = periodizar ? semanaActual() : { tipo: "carga" as const };
   return {
     id: nuevoId("ses"),
     rutinaId: r.id,
@@ -207,5 +209,19 @@ export function proximoEjercicioPendiente(s: Sesion, desde: number): number {
 
 export function resumenRutina(r: Rutina): string {
   const total = r.ejercicios.reduce((a, e) => a + (e.series || 0), 0);
-  return r.ejercicios.length + " ejercicios · " + total + " series · ~" + Math.round(total * 3.2) + " min";
+  return pl(r.ejercicios.length, "ejercicio", "ejercicios") + " · " + pl(total, "serie", "series") + " · ~" + Math.round(total * 3.2) + " min";
+}
+
+// ---------- Resumen al terminar ----------
+export type ResumenSesion = { nombre: string; minutos: number; ejercicios: number; series: number; efectivas: number; volumen: number; records: string[]; anterior: { fecha: string; volumen: number; efectivas: number } | null };
+export function resumirSesion(previos: Registro[], nuevos: Registro[], s: { nombre: string; minutos: number; records: string[] }): ResumenSesion {
+  const suma = (a: Registro[]) => ({ volumen: a.reduce((t, d) => t + volumen(d), 0), efectivas: a.reduce((t, d) => t + seriesEfectivas(d), 0) });
+  const ult = ordenarDesc(previos).find((d) => d.sesionId && d.notas === s.nombre && d.sesionId !== nuevos[0]?.sesionId);
+  return {
+    ...s,
+    ejercicios: nuevos.length,
+    series: nuevos.reduce((t, d) => t + d.sets.length, 0),
+    ...suma(nuevos),
+    anterior: ult ? { fecha: ult.fecha, ...suma(previos.filter((d) => d.sesionId === ult.sesionId)) } : null,
+  };
 }

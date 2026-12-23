@@ -5,6 +5,8 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { limpiarRegistro, type Registro } from "@/lib/gym/core";
+import { limpiarEjercicio, type Ejercicio } from "@/lib/gym/catalogo";
+import { limpiarMedida, type Medida } from "@/lib/gym/medidas";
 import { AJUSTES_DEFECTO, type Ajustes, type EstadoApp } from "@/lib/gym/estado";
 import { limpiarRutina, limpiarSesion, rutinasPorDefecto, type Rutina, type Sesion } from "@/lib/gym/rutinas";
 import { Prisma } from "@/generated/prisma/client";
@@ -53,10 +55,12 @@ const mapaBool = (v: unknown): Record<string, boolean> => {
 
 /** Carga todo el estado del usuario. Si es su primera vez, le crea las rutinas por defecto. */
 export async function cargarEstado(userId: string): Promise<EstadoApp> {
-  const [ws, rs, st] = await Promise.all([
+  const [ws, rs, st, ms, es] = await Promise.all([
     prisma.workout.findMany({ where: { userId }, orderBy: [{ fecha: "asc" }, { createdAt: "asc" }] }),
     prisma.routine.findMany({ where: { userId }, orderBy: { orden: "asc" } }),
     prisma.userState.findUnique({ where: { userId } }),
+    prisma.bodyMeasurement.findMany({ where: { userId }, orderBy: { fecha: "asc" } }),
+    prisma.exercise.findMany({ where: { userId }, orderBy: { nombre: "asc" } }),
   ]);
   let rutinas = rs.map((r) => limpiarRutina({ id: r.id, nombre: r.nombre, ejercicios: r.ejercicios })).filter(Boolean) as Rutina[];
   if (!rutinas.length) {
@@ -73,9 +77,17 @@ export async function cargarEstado(userId: string): Promise<EstadoApp> {
         fusionIgnoradas: Array.isArray(st.fusionIgnoradas) ? (st.fusionIgnoradas as unknown[]).map(String) : [],
         aiLevel: st.aiLevel as Ajustes["aiLevel"],
         trainingIntensity: st.trainingIntensity as Ajustes["trainingIntensity"],
+        periodizar: st.periodizar,
       }
     : { ...AJUSTES_DEFECTO };
-  return { datos: ws.map(aRegistro), rutinas, sesion: st ? limpiarSesion(st.sesion) : null, ajustes };
+  return {
+    datos: ws.map(aRegistro),
+    rutinas,
+    sesion: st ? limpiarSesion(st.sesion) : null,
+    ajustes,
+    medidas: ms.map(limpiarMedida).filter(Boolean) as Medida[],
+    propios: es.map(limpiarEjercicio).filter(Boolean) as Ejercicio[],
+  };
 }
 
 /** Aplica un diff del historial: altas/modificaciones y bajas. */
@@ -115,6 +127,32 @@ export async function guardarSesion(userId: string, sesion: unknown): Promise<{ 
   return { ok: true };
 }
 
+const idsBorrados = z.array(z.string().max(80)).max(5000);
+const unicos = <T,>(xs: T[], clave: (x: T) => string): T[] => [...new Map(xs.map((x) => [clave(x), x])).values()];
+
+/** Altas, cambios y bajas de peso y medidas (la fecha identifica la entrada). */
+export async function guardarMedidas(userId: string, upserts: unknown[], borradas: unknown): Promise<{ ok: true }> {
+  const limpias = unicos((Array.isArray(upserts) ? upserts : []).slice(0, 5000).map(limpiarMedida).filter(Boolean) as Medida[], (m) => m.fecha);
+  const fechas = [...idsBorrados.parse(borradas ?? []), ...limpias.map((m) => m.fecha)];
+  if (!fechas.length) return { ok: true };
+  await prisma.$transaction([
+    prisma.bodyMeasurement.deleteMany({ where: { userId, fecha: { in: fechas } } }),
+    prisma.bodyMeasurement.createMany({ data: limpias.map((m) => ({ ...m, userId })) }),
+  ]);
+  return { ok: true };
+}
+/** Altas, cambios y bajas de fichas de ejercicio propias. */
+export async function guardarEjercicios(userId: string, upserts: unknown[], borrados: unknown): Promise<{ ok: true }> {
+  const limpios = unicos((Array.isArray(upserts) ? upserts : []).slice(0, 1000).map(limpiarEjercicio).filter(Boolean) as Ejercicio[], (e) => e.id);
+  const ids = [...idsBorrados.parse(borrados ?? []), ...limpios.map((e) => e.id)];
+  if (!ids.length) return { ok: true };
+  await prisma.$transaction([
+    prisma.exercise.deleteMany({ where: { userId, id: { in: ids } } }),
+    prisma.exercise.createMany({ data: limpios.map((e) => ({ ...e, userId })) }),
+  ]);
+  return { ok: true };
+}
+
 const ajustesSchema = z
   .object({
     rutinaActiva: z.string().max(60),
@@ -125,6 +163,7 @@ const ajustesSchema = z
     fusionIgnoradas: z.array(z.string().max(200)).max(500),
     aiLevel: z.enum(["basico", "avanzado", "experto"]),
     trainingIntensity: z.enum(["hiit", "moderada", "baja"]),
+    periodizar: z.boolean(),
   })
   .partial();
 
@@ -139,6 +178,7 @@ export async function guardarAjustes(userId: string, parcial: unknown): Promise<
     ...(a.fusionIgnoradas !== undefined && { fusionIgnoradas: json(a.fusionIgnoradas) }),
     ...(a.aiLevel !== undefined && { aiLevel: a.aiLevel }),
     ...(a.trainingIntensity !== undefined && { trainingIntensity: a.trainingIntensity }),
+    ...(a.periodizar !== undefined && { periodizar: a.periodizar }),
   };
   await prisma.userState.upsert({ where: { userId }, create: { userId, ...data }, update: data });
   return { ok: true };

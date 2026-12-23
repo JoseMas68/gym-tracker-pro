@@ -1,58 +1,63 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Grafica, configLinea } from "@/components/grafica";
+import { useState } from "react";
 import { Ic } from "@/components/icons";
 import { useGym } from "@/components/store";
 import { useUI } from "@/components/ui";
-import { diasEntre, fechasUnicas, fmt, fmtFecha, hace, hoyISO, lunesDe, musculoDe, obtenerPR, ordenarDesc, prsRecientes, sumarDias, volumen, type Record_, type Registro } from "@/lib/gym/core";
-import { rutinaSugerida, seriesHechas } from "@/lib/gym/rutinas";
+import { diasEntre, fmt, fmtFecha, hace, hoyISO, lunesDe, obtenerPR, ordenarDesc, pl, prsRecientes, sumarDias, type Record_ } from "@/lib/gym/core";
+import { resumenSeries } from "@/lib/gym/efectivas";
+import { serieMedida } from "@/lib/gym/medidas";
+import { rutinaSugerida, semanaActual, seriesHechas } from "@/lib/gym/rutinas";
+import { agruparSesiones } from "@/lib/gym/sesiones";
 
-const entre = (datos: Registro[], desde: string, hasta: string) => datos.filter((d) => d.fecha >= desde && d.fecha <= hasta);
-
-function Tendencia({ actual, anterior }: { actual: number; anterior: number }) {
-  const title = "Comparado con los mismos días de la semana pasada";
-  if (!anterior) return <div className="d" title={title}>{actual ? "Sin datos la semana pasada" : "Sin datos"}</div>;
-  const pct = Math.round(((actual - anterior) / anterior) * 100);
-  if (pct === 0) return <div className="d" title={title}>= que la semana pasada</div>;
-  return <div className={"d " + (pct > 0 ? "up" : "down")} title={title}>{(pct > 0 ? "▲ +" : "▼ ") + pct + " % vs sem. pasada"}</div>;
+/** En semana de descarga bajar es lo previsto: no se pinta como algo malo. */
+function Comparado({ actual, anterior, descarga }: { actual: number; anterior: number; descarga: boolean }) {
+  const dif = actual - anterior;
+  if (!anterior) return <div className="d">{actual ? "Sin datos de la semana pasada" : "Aún nada esta semana"}</div>;
+  if (!dif) return <div className="d">Igual que la semana pasada</div>;
+  return <div className={"d" + (dif > 0 ? " up" : descarga ? "" : " down")}>{fmt(Math.abs(dif))} {dif > 0 ? "más" : "menos"} que la semana pasada{descarga && dif < 0 ? " (toca descarga)" : ""}</div>;
 }
 
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
 export default function Inicio() {
-  const { datos, sesion, rutinas, rutinaActiva, elegirRutina, empezarEntrenoDe, setEjProgreso } = useGym();
+  const { datos, sesion, rutinas, rutinaActiva, ajustes, cat, medidas, elegirRutina, empezarEntrenoDe, setEjProgreso } = useGym();
   const ui = useUI();
   const router = useRouter();
+  const [dia, setDia] = useState<string | null>(null);
   const hoy = hoyISO(),
-    lunes = lunesDe(hoy),
-    dow = diasEntre(lunes, hoy);
+    lunes = lunesDe(hoy);
   const lunesAnt = sumarDias(lunes, -7),
-    mismoDiaAnt = sumarDias(lunesAnt, dow); // misma porción de semana: comparación justa
-  const sem = entre(datos, lunes, "9999-12-31"),
-    semAnt = entre(datos, lunesAnt, mismoDiaAnt);
-  const vol = (a: Registro[]) => a.reduce((s, d) => s + volumen(d), 0),
-    ser = (a: Registro[]) => a.reduce((s, d) => s + d.sets.length, 0);
+    mismoDiaAnt = sumarDias(lunesAnt, diasEntre(lunes, hoy)); // misma porción de semana: comparación justa
+  const sesiones = agruparSesiones(datos);
+  const sem = resumenSeries(cat, datos, lunes, hoy),
+    semAnt = resumenSeries(cat, datos, lunesAnt, mismoDiaAnt);
+  const diasEntrenados = (a: string, b: string) => new Set(datos.filter((d) => d.fecha >= a && d.fecha <= b).map((d) => d.fecha)).size;
   const recientes = prsRecientes(datos);
+  const descarga = ajustes.periodizar && semanaActual().tipo === "descarga";
+  const pesos = serieMedida(medidas, "peso");
+  const peso = pesos[pesos.length - 1];
+  const pesoAntes = peso && pesos.filter((p) => diasEntre(p.fecha, peso.fecha) >= 21).pop();
 
   // Constancia: 6 semanas y racha
-  const vols: Record<string, number> = {};
-  datos.forEach((r) => (vols[r.fecha] = (vols[r.fecha] || 0) + volumen(r)));
-  const max = Math.max(1, ...Object.values(vols));
+  const porDia = new Map<string, number>();
+  datos.forEach((r) => porDia.set(r.fecha, (porDia.get(r.fecha) || 0) + r.sets.length));
+  const max = Math.max(1, ...porDia.values());
   const inicio = sumarDias(lunes, -35);
-  const haySem = (lun: string) => {
-    for (let i = 0; i < 7; i++) if (vols[sumarDias(lun, i)] !== undefined) return true;
-    return false;
-  };
-  let cursor = lunes;
-  if (!haySem(cursor)) cursor = sumarDias(cursor, -7);
+  const haySem = (lun: string) => Array.from({ length: 7 }, (_, i) => sumarDias(lun, i)).some((f) => porDia.has(f));
+  let cursor = haySem(lunes) ? lunes : sumarDias(lunes, -7);
   let racha = 0;
   while (racha < 260 && haySem(cursor)) {
     racha++;
     cursor = sumarDias(cursor, -7);
   }
+  const diasSeisSem = diasEntrenados(inicio, hoy);
+  const detalle = dia && sesiones.filter((s) => s.fecha === dia);
 
   const empezar = (id: string) => {
     const r = rutinas.find((x) => x.id === id);
-    if (!r || !r.ejercicios.length) return ui.toast("Esa rutina está vacía", "err");
+    if (!r || !r.ejercicios.length) return ui.toast("Esa rutina está vacía. Añádele ejercicios en Rutina.", "err");
     elegirRutina(r.id);
     empezarEntrenoDe(r);
     router.push("/entrenamiento");
@@ -64,15 +69,18 @@ export default function Inicio() {
       total = sesion.ejercicios.reduce((a, e) => a + e.filas.length, 0);
     hero = (
       <div className="card hero live">
-        <div><div className="kicker">Entreno en curso</div><h2>{sesion.nombre}</h2><p>{hechas} de {total} series hechas</p></div>
+        <div><h2>{sesion.nombre}, en curso</h2><p>{hechas} de {pl(total, "serie hecha", "series hechas")}</p></div>
         <Link href="/entrenamiento" className="btn"><Ic n="play" />Continuar</Link>
       </div>
     );
   } else if (!datos.length) {
     hero = (
       <div className="card hero">
-        <div><div className="kicker">Bienvenido</div><h2>Registra tu primer entreno</h2><p>Si vienes de la versión anterior, importa tu copia en Herramientas.</p></div>
-        <Link href="/entrenamiento" className="btn"><Ic n="play" />Empezar</Link>
+        <div>
+          <h2>Tu primer entreno</h2>
+          <p>Elige una rutina y ve marcando series: la app recordará los pesos por ti. ¿Vienes de la versión anterior? <Link href="/herramientas">Importa tu copia</Link>.</p>
+        </div>
+        <Link href="/entrenamiento" className="btn"><Ic n="play" />Elegir rutina</Link>
       </div>
     );
   } else {
@@ -82,117 +90,91 @@ export default function Inicio() {
     hero = (
       <div className="card hero">
         <div>
-          <div className="kicker">{entrenadoHoy ? "Hoy" : "Hoy toca"}</div>
-          <h2>{entrenadoHoy ? "Ya has entrenado hoy" : r ? r.nombre : "Tu rutina"}</h2>
-          <p>{entrenadoHoy ? "Buen trabajo. Descansa y come bien." : "Último entreno " + hace(ultimo.fecha) + (r ? " · " + r.ejercicios.length + " ejercicios" : "")}</p>
+          <h2>{entrenadoHoy ? "Hoy ya has entrenado" : r ? "Hoy toca " + r.nombre : "Elige rutina para hoy"}</h2>
+          <p>{entrenadoHoy ? (r ? "Lo siguiente será " + r.nombre + "." : "Buen trabajo.") : "Último entreno " + hace(ultimo.fecha) + (r ? " · " + pl(r.ejercicios.length, "ejercicio", "ejercicios") : "")}</p>
         </div>
-        {r && <button type="button" className="btn" onClick={() => empezar(r.id)}><Ic n="play" />{entrenadoHoy ? "Entrenar otra vez" : "Empezar entreno"}</button>}
+        {r && <button type="button" className={"btn" + (entrenadoHoy ? " secondary" : "")} onClick={() => empezar(r.id)}><Ic n="play" />{entrenadoHoy ? "Entrenar otra vez" : "Empezar entreno"}</button>}
       </div>
     );
   }
 
   const FilaPR = ({ p, txt }: { p: Record_; txt: string }) => (
-    <a href="/progreso" onClick={(e) => { e.preventDefault(); setEjProgreso(p.nombre); router.push("/progreso"); }}>
+    <Link href="/progreso" onClick={() => setEjProgreso(p.nombre)}>
       <div className="ico"><Ic n="trophy" /></div>
       <div className="txt"><b>{p.nombre}</b><small>{txt}</small></div>
       <div className="arrow"><Ic n="chev-r" /></div>
-    </a>
+    </Link>
   );
   const top = [...obtenerPR(datos)].sort((a, b) => b.mejorPeso - a.mejorPeso).slice(0, 3);
-  const ultimos = ordenarDesc(datos).slice(0, 5);
 
   return (
     <section className="page active">
+      <h1 className="page-title sr-only">Inicio</h1>
       {hero}
-      <div className="kpis">
-        <div className="kpi"><div className="k">Volumen esta semana</div><div className="v"><span>{fmt(vol(sem))}</span> <small>kg</small></div><Tendencia actual={vol(sem)} anterior={vol(semAnt)} /></div>
-        <div className="kpi"><div className="k">Series esta semana</div><div className="v"><span>{ser(sem)}</span></div><Tendencia actual={ser(sem)} anterior={ser(semAnt)} /></div>
-        <div className="kpi"><div className="k">Entrenamientos</div><div className="v"><span>{datos.length}</span></div><div className="d">Ejercicios registrados</div></div>
-        <div className="kpi"><div className="k">Récords · 30 días</div><div className="v"><span>{recientes.length}</span></div><div className="d">Mejores marcas recientes</div></div>
-      </div>
+      {datos.length > 0 && (
+        <div className="kpis">
+          <Link href="/musculos" className="kpi"><div className="k">Series efectivas esta semana</div><div className="v">{sem.efectivas}</div><Comparado actual={sem.efectivas} anterior={semAnt.efectivas} descarga={descarga} /></Link>
+          <Link href="/historial" className="kpi"><div className="k">Días entrenados esta semana</div><div className="v">{diasEntrenados(lunes, hoy)}</div><div className="d">{racha > 1 ? racha + " semanas seguidas entrenando" : "La constancia empieza hoy"}</div></Link>
+          <Link href="/cuerpo" className="kpi">
+            <div className="k">Peso corporal</div>
+            {peso ? (
+              <><div className="v">{fmt(peso.valor)}<small>&nbsp;kg</small></div><div className="d">{pesoAntes && Math.abs(peso.valor - pesoAntes.valor) >= 0.1 ? (peso.valor > pesoAntes.valor ? "+" : "−") + fmt(Math.abs(peso.valor - pesoAntes.valor)) + " kg desde el " + fmtFecha(pesoAntes.fecha) : "Anotado " + hace(peso.fecha)}</div></>
+            ) : (
+              <><div className="v apuntar">Anótalo</div><div className="d">Da contexto a tu fuerza</div></>
+            )}
+          </Link>
+        </div>
+      )}
+      <div className="grid two inicio-dos">
       <div className="card heat-card">
         <div className="heat-head">
-          <h3 className="section-title">Constancia · últimas 6 semanas</h3>
-          <span className={"chip" + (racha ? " on" : "")}>{racha ? (<><Ic n="flame" />{racha + (racha > 1 ? " semanas seguidas" : " semana")}</>) : "Sin racha activa"}</span>
+          <h2 className="section-title">Constancia</h2>
+          <span className="muted small-text">{pl(diasSeisSem, "día entrenado", "días entrenados")} en 6 semanas</span>
         </div>
-        <div className="heat-days"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+        <div className="heat-days" aria-hidden="true"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
         <div className="heat">
           {Array.from({ length: 42 }, (_, i) => {
             const f = sumarDias(inicio, i),
-              v = vols[f] || 0;
-            const nivel = v === 0 ? "" : v > max * 0.6 ? "l3" : v > max * 0.25 ? "l2" : "l1";
-            return <i key={f} className={nivel + (f > hoy ? " fut" : "") + (f === hoy ? " today" : "")} title={f + (v ? " · " + fmt(v) + " kg" : "")} />;
+              n = porDia.get(f) || 0;
+            const cls = (n === 0 ? "" : n > max * 0.6 ? "l3" : n > max * 0.25 ? "l2" : "l1") + (f > hoy ? " fut" : "") + (f === hoy ? " today" : "");
+            return n ? (
+              <button type="button" key={f} className={cls} aria-pressed={dia === f} aria-label={DIAS[i % 7] + " " + fmtFecha(f) + ": " + pl(n, "serie", "series")} onClick={() => setDia(dia === f ? null : f)} />
+            ) : (
+              <i key={f} className={cls} />
+            );
           })}
         </div>
-        <div className="legend">Menos <b style={{ background: "var(--heat1)" }} /><b style={{ background: "var(--heat2)" }} /><b style={{ background: "var(--heat3)" }} /> Más</div>
+        <p className="heat-detalle" role="status">
+          {detalle ? <><b>{fmtFecha(dia!)}</b>: {detalle.map((s) => s.nombre + ", " + pl(s.series, "serie", "series")).join(" · ")}</> : porDia.size ? "Toca un día para ver qué hiciste." : "Cada día que entrenes se marcará aquí."}
+        </p>
       </div>
-      <div className="grid two">
         <div className="card">
-          <h3 className="section-title">Últimos entrenamientos</h3>
-          {ultimos.length ? (
+          <h2 className="section-title">Últimos entrenos</h2>
+          {sesiones.length ? (
             <div className="exlist">
-              {ultimos.map((d) => (
-                <Link href="/historial" key={d.id}>
+              {sesiones.slice(0, 4).map((s) => (
+                <Link href="/historial" key={s.id}>
                   <div className="ico"><Ic n="dumbbell" /></div>
-                  <div className="txt"><b>{d.maquina}</b><small>{fmtFecha(d.fecha)} · {d.sets.length} series · {fmt(volumen(d))} kg</small></div>
+                  <div className="txt"><b>{s.nombre}</b><small>{fmtFecha(s.fecha)} · {pl(s.items.length, "ejercicio", "ejercicios")} · {pl(s.efectivas, "serie efectiva", "series efectivas")}</small></div>
                   <div className="arrow"><Ic n="chev-r" /></div>
                 </Link>
               ))}
             </div>
           ) : (
-            <div className="empty">Todavía no hay entrenamientos.</div>
+            <div className="empty">Todavía no hay ninguno.</div>
           )}
         </div>
-        <div className="card">
-          <h3 className="section-title">Récords recientes</h3>
-          <div className="muted">
-            {recientes.length ? (
-              <div className="exlist">{recientes.slice(0, 4).map((p) => <FilaPR key={p.nombre} p={p} txt={"1RM est. " + fmt(p.mejorRM) + " kg · " + hace(p.fechaRM!)} />)}</div>
-            ) : top.length ? (
-              <>
-                <p className="small-text muted" style={{ margin: "0 0 10px" }}>Sin récords nuevos en 30 días. Tus marcas más altas:</p>
-                <div className="exlist">{top.map((p) => <FilaPR key={p.nombre} p={p} txt={fmt(p.mejorPeso) + " kg · 1RM est. " + fmt(p.mejorRM) + " kg"} />)}</div>
-              </>
-            ) : (
-              <div className="empty">Registra tu primer entrenamiento para comenzar.</div>
-            )}
-          </div>
-        </div>
-        <div className="card">
-          <h3 className="section-title">Evolución de volumen</h3>
-          <div className="chart-wrap">
-            <Grafica
-              deps={[datos]}
-              vacio="Aún no hay datos para la gráfica."
-              construir={(c, ctx) => {
-                if (!datos.length) return null;
-                const f = fechasUnicas(datos);
-                return configLinea(c, ctx, f.map(fmtFecha), f.map((x) => datos.filter((d) => d.fecha === x).reduce((a, d) => a + volumen(d), 0)), c.green, "kg");
-              }}
-            />
-          </div>
-        </div>
-        <div className="card">
-          <h3 className="section-title">Distribución muscular</h3>
-          <div className="chart-wrap">
-            <Grafica
-              deps={[datos]}
-              vacio="Aún no hay datos para la gráfica."
-              construir={(c) => {
-                if (!datos.length) return null;
-                const m: Record<string, number> = {};
-                datos.forEach((d) => (m[musculoDe(d)] = (m[musculoDe(d)] || 0) + volumen(d)));
-                return {
-                  type: "doughnut",
-                  data: { labels: Object.keys(m), datasets: [{ data: Object.values(m), backgroundColor: ["#8875ff", "#31d69a", "#ffba63", "#ff647c", "#4cb8f0", "#bd86ef", "#d6df71", "#e88caa", "#7bd0c1", "#9aa8c0"], borderColor: c.panel, borderWidth: 2 }] },
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  options: { cutout: "62%", plugins: { legend: { position: "bottom", labels: { color: c.muted, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: "circle", font: { size: 12 } } }, tooltip: { callbacks: { label: (i: any) => " " + i.label + ": " + fmt(i.parsed) + " kg" } } } } as any,
-                };
-              }}
-            />
-          </div>
-        </div>
       </div>
+        <div className="card">
+          <h2 className="section-title">{recientes.length || !top.length ? "Récords del último mes" : "Tus mejores marcas"}</h2>
+          {recientes.length ? (
+            <div className="exlist dos">{recientes.slice(0, 4).map((p) => <FilaPR key={p.nombre} p={p} txt={"1RM estimado " + fmt(p.mejorRM) + " kg · " + hace(p.fechaRM!)} />)}</div>
+          ) : top.length ? (
+            <div className="exlist dos">{top.map((p) => <FilaPR key={p.nombre} p={p} txt={fmt(p.mejorPeso) + " kg · 1RM estimado " + fmt(p.mejorRM) + " kg"} />)}</div>
+          ) : (
+            <div className="empty">A partir de la segunda sesión de un ejercicio verás aquí tus récords.</div>
+          )}
+        </div>
     </section>
   );
 }

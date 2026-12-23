@@ -16,9 +16,9 @@ La versión nueva guarda los datos en PostgreSQL, por usuario, y se entra con co
 
 ## 2. Qué se conserva de tu app
 
-- **El aspecto.** Se usa tu hoja de estilos tal cual (`src/app/styles/app.css`), con el tema oscuro y el claro.
-- **Las pantallas.** Inicio, Entrenamiento, Rutina, Progreso, Músculos, Historial, Más y Herramientas.
-- **La lógica.** Récords, 1RM estimado, pesos sugeridos, semana de descarga, estancamiento, mapa de fatiga, unir ejercicios duplicados y fusión de copias son tu código pasado a TypeScript, función por función.
+- **El aspecto de base.** Se usa tu hoja de estilos tal cual (`src/app/styles/app.css`), con el tema oscuro y el claro. Encima va `mejoras.css`, con cambios de contraste, tamaños táctiles y orden visual.
+- **Las pantallas.** Inicio, Entrenamiento, Rutina, Progreso, Músculos, Historial, Más y Herramientas. Se añaden Cuerpo y Ejercicios.
+- **La lógica.** Récords, 1RM estimado, pesos sugeridos, semana de descarga, estancamiento, unir ejercicios duplicados y fusión de copias son tu código pasado a TypeScript. El análisis muscular y la fatiga se han rehecho (ver «Qué cambia»).
 - **El formato de datos.** Un registro sigue siendo `{ id, fecha, maquina, muscle, repMin, repMax, notas, sets }`, así que tus copias JSON se importan sin convertir nada.
 
 ## 3. Qué cambia
@@ -28,11 +28,16 @@ La versión nueva guarda los datos en PostgreSQL, por usuario, y se entra con co
 | Datos en `localStorage` | Datos en PostgreSQL, por usuario |
 | Sin cuentas | Registro e inicio de sesión con correo y contraseña |
 | Pestaña «Nube» (sincronizar con NAS) | Pestaña «Cuenta»; la sincronización ya no hace falta |
-| Funciona sin conexión | Hace falta conexión para guardar |
+| Funciona sin conexión | Hace falta conexión para abrirla; si se corta después, los cambios se guardan en el dispositivo y se envían solos |
+| Series por músculo | Series **efectivas** (RIR 3 o menos): 1 para el músculo principal y ½ para cada secundario |
+| Fatiga por días fijos | Fatiga según las series hechas y los días pasados, presentada como estimación |
+| Lista de nombres de ejercicio | Catálogo con músculos secundarios, salto de peso y nombres equivalentes, editable por cada usuario |
+| — | Peso corporal y medidas, y fuerza en relación con tu peso |
+| — | «¿Estás progresando?»: cambio de fuerza por músculo en 28 días frente a los 28 anteriores |
 | «Grabar en el archivo» para los vídeos | Los vídeos elegidos se guardan en la cuenta |
 | Recordatorio de copia de seguridad | Eliminado; exportar a JSON y CSV sigue estando |
 
-Sobre la conexión: el entreno en curso guarda además una copia en el dispositivo. Si la red falla a mitad de entreno, al volver se recupera. Si un guardado no llega al servidor, la app avisa.
+Sobre la conexión: todo cambio que no llegue al servidor queda en una cola en el dispositivo, aunque cierres la app. Arriba aparece «Sin enviar» hasta que se confirma.
 
 ## 4. Cómo está hecho
 
@@ -60,9 +65,12 @@ Al abrir la app ocurre lo contrario: el servidor lee todo tu estado de la BD y l
 | `htmlSerie` (fila de serie) | `src/components/series.tsx` |
 | Gráficas (Chart.js) | `src/components/grafica.tsx` |
 | Cada `<section class="page">` | `src/app/(app)/<pantalla>/vista.tsx` |
-| Claves de `localStorage` | Tablas `workout`, `routine` y `user_state` (`prisma/schema.prisma`) |
+| `CATALOGO` y `GRUPOS` | `src/lib/gym/catalogo.ts` |
+| Claves de `localStorage` | Tablas `workout`, `routine`, `user_state`, `exercise` y `body_measurement` (`prisma/schema.prisma`) |
 
-Para añadir un ejercicio al catálogo se toca `CATALOGO` y `GRUPOS` en `core.ts`, y opcionalmente su vídeo en `videos.ts`.
+Lo nuevo está en `efectivas.ts` (series efectivas y progreso), `medidas.ts` (peso y medidas) y `pendientes.ts` (cola sin conexión), en la misma carpeta.
+
+Para añadir un ejercicio al catálogo de todos se toca `BLOQUES` en `catalogo.ts`, y opcionalmente su vídeo en `videos.ts`. Cada usuario puede añadir los suyos desde la pantalla Ejercicios.
 
 ## 5. Cómo montarlo en tu ordenador
 
@@ -129,9 +137,9 @@ pnpm db:studio    # ver las tablas en el navegador
 **Cuentas**
 
 - Registro e inicio de sesión con correo y contraseña (mínimo 10 caracteres). Las contraseñas se guardan cifradas con hash, nunca en claro.
-- En «Cuenta» se puede cambiar el nombre y la contraseña, ver los dispositivos con sesión abierta, cerrar las demás sesiones y eliminar la cuenta con todos sus datos.
+- En «Cuenta» se puede cambiar el nombre y la contraseña, ver los dispositivos con sesión abierta, cerrar una sesión concreta o todas las demás y eliminar la cuenta con todos sus datos.
 - Cambiar la contraseña cierra la sesión en el resto de dispositivos.
-- Eliminar la cuenta pide la contraseña y borra entrenamientos, rutinas y ajustes.
+- Eliminar la cuenta pide la contraseña y borra entrenamientos, medidas, ejercicios, rutinas y ajustes.
 
 **Quién puede registrarse** (variables de `.env`)
 
@@ -155,5 +163,5 @@ La lista completa y detallada, pensada para un asistente de IA, está en [AGENTS
 - **Publicarlo.** No está desplegado todavía. Los pasos para hacerlo con Vercel y Neon están en [DESPLIEGUE.md](DESPLIEGUE.md).
 - **Recuperar la contraseña por correo.** No existe todavía: requiere un servicio de envío de correo. Si alguien olvida la contraseña, hoy hay que cambiarla a mano en la BD.
 - **Verificación del correo.** Al registrarse no se comprueba que el correo sea real. Con la lista blanca activada no es un problema.
-- **Probar en el móvil.** La vista de escritorio está probada; la de móvil usa el mismo CSS pero no se ha revisado en un teléfono.
-- **Uso sin conexión.** Salvo el entreno en curso, sin red no se guarda.
+- **Probar en un teléfono.** La vista móvil está probada en un navegador que lo simula, no en un teléfono físico.
+- **Abrirla sin conexión.** Si la app ya está abierta no se pierde nada, pero sin red no se puede abrir.

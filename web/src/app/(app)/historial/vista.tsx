@@ -1,112 +1,97 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FormRegistro } from "@/components/form-registro";
 import { Ic } from "@/components/icons";
 import { useGym } from "@/components/store";
-import { estimarRM, fmt, fmtFecha, musculoDe, norm, ordenarDesc, sesionesEjercicio, volumen, type Registro } from "@/lib/gym/core";
+import { Dialogo } from "@/components/ui";
+import { MUSCULOS, ejercicioBase, musculosDe, norm } from "@/lib/gym/catalogo";
+import { estimarRM, fmt, fmtFecha, pl, resumenSets, sesionesEjercicio, type Registro } from "@/lib/gym/core";
+import { agruparSesiones } from "@/lib/gym/sesiones";
 
+const POR_PAGINA = 10;
 const mejorRM = (d: Registro) => Math.max(...d.sets.map((s) => estimarRM(s.peso, s.reps)));
 
+function Cambio({ d, datos }: { d: Registro; datos: Registro[] }) {
+  const ant = sesionesEjercicio(datos, d.maquina).filter((x) => x.fecha < d.fecha).pop();
+  if (!ant) return <span className="delta eq">Primera vez</span>;
+  const dif = mejorRM(d) - mejorRM(ant);
+  if (Math.abs(dif) <= 0.5) return <span className="delta eq">Igual que la anterior</span>;
+  return <span className={"delta " + (dif > 0 ? "up" : "down")}>{(dif > 0 ? "+" : "−") + fmt(Math.abs(dif))} kg de 1RM</span>;
+}
+
 export default function PaginaHistorial() {
-  const { datos, setDatos, setEditarId, snapshot, ofrecerDeshacer } = useGym();
-  const router = useRouter();
+  const { datos, setDatos, cat, snapshot, ofrecerDeshacer } = useGym();
   const [q, setQ] = useState("");
   const [musculo, setMusculo] = useState("");
   const [fecha, setFecha] = useState("");
-  const desc = ordenarDesc(datos);
-  const musculos = [...new Set(datos.map(musculoDe))].sort((a, b) => a.localeCompare(b, "es"));
-  const filtroM = musculos.includes(musculo) ? musculo : "";
-  const filtrados = desc.filter((d) => norm(d.maquina).includes(norm(q)) && (!filtroM || musculoDe(d) === filtroM) && (!fecha || d.fecha === fecha));
-
-  const mapa: Record<string, { fecha: string; items: Registro[]; notas: string }> = {};
-  desc.forEach((d) => {
-    const k = d.sesionId || d.fecha;
-    if (!mapa[k]) mapa[k] = { fecha: d.fecha, items: [], notas: d.notas || "" };
-    mapa[k].items.push(d);
+  const [ver, setVer] = useState(POR_PAGINA);
+  const [editando, setEditando] = useState<Registro | null>(null);
+  const filtrando = !!(q.trim() || musculo || fecha);
+  const nq = norm(q);
+  const filtrados = datos.filter((d) => {
+    if (fecha && d.fecha !== fecha) return false;
+    if (musculo && !musculosDe(cat, d).some(([m]) => m === musculo)) return false;
+    if (!nq) return true;
+    const b = ejercicioBase(d.maquina);
+    return [d.maquina, d.notas, b?.nombre, ...(b?.alias ?? [])].some((t) => norm(t).includes(nq));
   });
-  const grupos = Object.entries(mapa).sort((a, b) => b[1].fecha.localeCompare(a[1].fecha)).slice(0, 12);
-
+  const sesiones = agruparSesiones(filtrados);
+  const presentes = new Set(datos.flatMap((d) => musculosDe(cat, d).map(([m]) => m)));
+  const filtro = (fn: () => void) => {
+    fn();
+    setVer(POR_PAGINA);
+  };
   const eliminar = (d: Registro) => {
     const snap = snapshot();
     setDatos(datos.filter((x) => x.id !== d.id));
-    ofrecerDeshacer("Entrenamiento eliminado: " + d.maquina + " (" + fmtFecha(d.fecha) + ")", snap);
-  };
-  const editar = (d: Registro) => {
-    setEditarId(d.id);
-    router.push("/entrenamiento");
+    ofrecerDeshacer("Borrado: " + d.maquina + ", " + fmtFecha(d.fecha), snap);
   };
 
   return (
     <section className="page active">
-      <h2 className="page-title">Historial</h2>
-      <div className="card">
-        <div className="filters">
-          <input type="search" placeholder="Buscar ejercicio…" aria-label="Buscar ejercicio" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select aria-label="Filtrar por músculo" value={filtroM} onChange={(e) => setMusculo(e.target.value)}>
-            <option value="">Todos los músculos</option>
-            {musculos.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <input type="date" aria-label="Filtrar por fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-        </div>
-        <h3 className="section-title">Sesiones recientes</h3>
-        <div>
-          {grupos.length ? (
-            grupos.map(([k, g]) => {
-              const vol = g.items.reduce((a, d) => a + volumen(d), 0),
-                series = g.items.reduce((a, d) => a + d.sets.length, 0);
-              return (
-                <div className="sess-card" key={k}>
-                  <h3>{g.items.length > 1 ? (g.notas && g.notas !== "Registro importado del programa original" ? g.notas : "Sesión") : g.items[0].maquina}</h3>
-                  <div className="sub">{g.fecha} · {g.items.length} ejercicios · {series} series · {fmt(vol)} kg</div>
-                  {g.items.map((d) => {
-                    const ant = sesionesEjercicio(datos, d.maquina).filter((x) => x.fecha < d.fecha).pop();
-                    const dif = ant ? mejorRM(d) - mejorRM(ant) : 0;
-                    return (
-                      <div className="cmp" key={d.id}>
-                        <span>{d.maquina} · {d.sets.length} × {fmt(volumen(d))} kg</span>
-                        {ant ? (
-                          <span className={"delta " + (dif > 0.5 ? "up" : dif < -0.5 ? "down" : "eq")}>{(dif > 0.5 ? "▲ +" : dif < -0.5 ? "▼ −" : "=") + (Math.abs(dif) > 0.5 ? fmt(Math.abs(dif)) + " kg 1RM" : "")}</span>
-                        ) : (
-                          <span className="delta eq">primera vez</span>
-                        )}
-                      </div>
-                    );
-                  })}
+      <h1 className="page-title">Historial</h1>
+      <div className="filters">
+        <input type="search" placeholder="Buscar ejercicio o rutina" aria-label="Buscar ejercicio o rutina" value={q} onChange={(e) => filtro(() => setQ(e.target.value))} />
+        <select aria-label="Filtrar por músculo" value={musculo} onChange={(e) => filtro(() => setMusculo(e.target.value))}>
+          <option value="">Músculo: todos</option>
+          {MUSCULOS.filter((m) => presentes.has(m)).map((m) => <option key={m}>{m}</option>)}
+        </select>
+        <input type="date" aria-label="Filtrar por fecha" value={fecha} onChange={(e) => filtro(() => setFecha(e.target.value))} />
+      </div>
+      <div className="filtro-res" role="status">
+        <span>{pl(sesiones.length, "sesión", "sesiones")} · {pl(filtrados.length, "ejercicio", "ejercicios")}</span>
+        {filtrando && <button type="button" className="btn small ghost" onClick={() => filtro(() => { setQ(""); setMusculo(""); setFecha(""); })}>Quitar filtros</button>}
+      </div>
+      {sesiones.slice(0, ver).map((s) => (
+        <article className="card sess" key={s.id}>
+          <header>
+            <h2>{s.nombre}</h2>
+            <p>{fmtFecha(s.fecha)} · {pl(s.efectivas, "serie efectiva", "series efectivas")} de {s.series} · {fmt(s.volumen)} kg</p>
+          </header>
+          <ul>
+            {s.items.map((d) => (
+              <li key={d.id}>
+                <div className="grow">
+                  <b>{d.maquina}</b>
+                  <small>{resumenSets(d.sets)}</small>
+                  {!d.sesionId && d.notas && <small>{d.notas}</small>}
+                  <Cambio d={d} datos={datos} />
                 </div>
-              );
-            })
-          ) : (
-            <div className="empty">Aún no hay sesiones guardadas.</div>
-          )}
-        </div>
-      </div>
-      <div className="card">
-        <h3 className="section-title">Todos los registros</h3>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Fecha</th><th>Ejercicio</th><th>Músculo</th><th>Series</th><th>Volumen</th><th></th></tr></thead>
-            <tbody>
-              {filtrados.length ? (
-                filtrados.map((d) => (
-                  <tr key={d.id}>
-                    <td data-label="Fecha">{d.fecha}</td>
-                    <td data-label="Ejercicio"><strong>{d.maquina}</strong></td>
-                    <td data-label="Músculo">{musculoDe(d)}</td>
-                    <td data-label="Series">{d.sets.length} series<br /><span className="muted">{d.sets.map((s) => s.reps).join(" / ")} reps</span></td>
-                    <td data-label="Volumen">{fmt(volumen(d))} kg</td>
-                    <td data-label="Acciones" className="cell-actions">
-                      <button type="button" className="btn small secondary" onClick={() => editar(d)}><Ic n="edit" />Editar</button>
-                      <button type="button" className="btn small red" onClick={() => eliminar(d)}><Ic n="trash" />Borrar</button>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr><td colSpan={6} className="empty">No se encontraron entrenamientos.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                <button type="button" className="ico-btn" aria-label={"Editar " + d.maquina + " del " + fmtFecha(d.fecha)} onClick={() => setEditando(d)}><Ic n="edit" /></button>
+                <button type="button" className="ico-btn" aria-label={"Borrar " + d.maquina + " del " + fmtFecha(d.fecha)} onClick={() => eliminar(d)}><Ic n="trash" /></button>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ))}
+      {!sesiones.length && <div className="card empty">{filtrando ? "Nada coincide con esos filtros." : "Aún no hay entrenos guardados. Cuando termines el primero, aparecerá aquí."}</div>}
+      {sesiones.length > ver && <button type="button" className="btn secondary block" onClick={() => setVer(ver + POR_PAGINA)}>Ver más ({sesiones.length - ver} por mostrar)</button>}
+      {editando && (
+        <Dialogo titulo="Editar ejercicio" ancho cerrar={() => setEditando(null)}>
+          <FormRegistro editar={editando} alGuardar={() => setEditando(null)} />
+          <button type="button" className="btn secondary block" style={{ marginTop: 10 }} onClick={() => setEditando(null)}>Cancelar</button>
+        </Dialogo>
+      )}
     </section>
   );
 }

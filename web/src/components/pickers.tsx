@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ejercicioBase, norm } from "@/lib/gym/catalogo";
 import type { Rutina } from "@/lib/gym/rutinas";
 import { Ic } from "./icons";
 
@@ -21,68 +22,91 @@ function useCerrarFuera(abierto: boolean, cerrar: () => void) {
   return ref;
 }
 
-/** Selector de ejercicios agrupado. valor: '' | nombre | 'OTRA' */
-export function EjercicioPicker({ valor, grupos, onChange }: { valor: string; grupos: { titulo: string; items: string[] }[]; onChange: (v: string) => void }) {
+/** Selector de ejercicios con búsqueda. valor: '' | nombre | 'OTRA'. Con `otra` ofrece crear uno nuevo. */
+export function EjercicioPicker({ id, valor, grupos, onChange, otra = true }: { id: string; valor: string; grupos: { titulo: string; items: string[] }[]; onChange: (v: string) => void; otra?: boolean }) {
   const [abierto, setAbierto] = useState(false);
-  const ref = useCerrarFuera(abierto, () => setAbierto(false));
+  const [q, setQ] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const cerrar = useCallback(() => setAbierto(false), []);
+  const ref = useCerrarFuera(abierto, cerrar);
+  const boton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const palabras = norm(q).split(" ").filter(Boolean);
+  const encaja = (n: string, titulo: string) => {
+    const b = ejercicioBase(n);
+    const texto = norm([n, titulo, b?.nombre, ...(b?.alias ?? []), b?.principal].join(" "));
+    return palabras.every((p) => texto.includes(p));
+  };
+  const visibles = grupos.map((g) => ({ ...g, items: g.items.filter((n) => encaja(n, g.titulo)) })).filter((g) => g.items.length);
+  const lista = [...visibles.flatMap((g) => g.items), ...(otra ? ["OTRA"] : [])];
   useEffect(() => {
-    if (abierto) panel.current?.querySelector('.ep-item[aria-current="true"]')?.scrollIntoView({ block: "center" });
-  }, [abierto]);
+    if (abierto) panel.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [abierto, cursor]);
+  const abrir = () => {
+    setQ("");
+    setCursor(Math.max(0, grupos.flatMap((g) => g.items).indexOf(valor)));
+    setAbierto(true);
+  };
   const elegir = (v: string) => {
     setAbierto(false);
     onChange(v);
+    boton.current?.focus({ preventScroll: true });
   };
-  const vacio = !valor;
+  const teclas = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setCursor((c) => (lista.length ? (c + (e.key === "ArrowDown" ? 1 : -1) + lista.length) % lista.length : 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (lista[cursor]) elegir(lista[cursor]);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      e.nativeEvent.stopImmediatePropagation();
+      cerrar();
+      boton.current?.focus();
+    } else if (e.key === "Tab") cerrar();
+  };
+  let i = -1;
+  const Opcion = ({ v, txt }: { v: string; txt: string }) => {
+    const k = ++i;
+    return (
+      <div role="option" id={id + "-op" + k} className="ep-item" aria-selected={v === valor} data-cursor={k === cursor} onClick={() => elegir(v)}>
+        <span className="ep-txt">{txt}</span>
+        {v === valor && <Ic n="check" />}
+      </div>
+    );
+  };
   return (
     <div className="ejercicio-picker" ref={ref}>
-      <button type="button" className="ep-sel" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)}>
+      <button type="button" className="ep-sel" id={id} ref={boton} aria-haspopup="listbox" aria-expanded={abierto} onClick={() => (abierto ? cerrar() : abrir())}>
         <span className="ep-ico"><Ic n="dumbbell" /></span>
-        <span className={"ep-txt" + (vacio ? " ep-vacio" : "")}>{valor === "OTRA" ? "Otro ejercicio…" : valor || "Seleccionar ejercicio"}</span>
+        <span className={"ep-txt" + (valor ? "" : " ep-vacio")}>{valor === "OTRA" ? "Ejercicio nuevo" : valor || "Elige un ejercicio"}</span>
         <span className="ep-flecha"><Ic n="chev-d" /></span>
       </button>
-      <div className="ep-panel" hidden={!abierto} ref={panel}>
-        {grupos.map((g) => (
-          <div className="ep-grupo" key={g.titulo}>
-            <div className="ep-grupo-titulo">{g.titulo}</div>
-            {g.items.map((it) => (
-              <button type="button" className="ep-item" key={it} aria-current={it === valor} onClick={() => elegir(it)}>
-                <span className="ep-txt">{it}</span>
-                {it === valor && <Ic n="check" />}
-              </button>
+      {abierto && (
+        <div className="ep-panel">
+          <input type="search" autoFocus className="ep-buscar" placeholder="Buscar por nombre o músculo" aria-label="Buscar ejercicio" role="combobox" aria-expanded="true" aria-controls={id + "-lista"} aria-activedescendant={lista.length ? id + "-op" + cursor : undefined} value={q} onKeyDown={teclas} onChange={(e) => { setQ(e.target.value); setCursor(0); }} />
+          <div className="ep-lista" role="listbox" id={id + "-lista"} aria-label="Ejercicios" ref={panel}>
+            {visibles.map((g) => (
+              <div className="ep-grupo" role="group" aria-label={g.titulo} key={g.titulo}>
+                <div className="ep-grupo-titulo" aria-hidden="true">{g.titulo}</div>
+                {g.items.map((it) => <div key={it} role="presentation">{Opcion({ v: it, txt: it })}</div>)}
+              </div>
             ))}
+            {!visibles.length && <div className="empty">Ningún ejercicio coincide con «{q}».</div>}
+            {otra && Opcion({ v: "OTRA", txt: "Añadir un ejercicio nuevo" })}
           </div>
-        ))}
-        <div className="ep-grupo">
-          <button type="button" className="ep-item" onClick={() => elegir("OTRA")}><span className="ep-txt">Otro ejercicio…</span></button>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-export function RutinaPicker({ rutinas, activa, onChange }: { rutinas: Rutina[]; activa: Rutina | null; onChange: (id: string) => void }) {
-  const [abierto, setAbierto] = useState(false);
-  const ref = useCerrarFuera(abierto, () => setAbierto(false));
+/** Las listas cortas usan el selector del sistema: en el móvil es más rápido y ya es accesible. */
+export function RutinaPicker({ id, rutinas, activa, onChange }: { id: string; rutinas: Rutina[]; activa: Rutina | null; onChange: (id: string) => void }) {
   return (
-    <div className="rutina-picker" ref={ref}>
-      <button type="button" className="rp-sel" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)}>
-        <span className="rp-ico"><Ic n="list" /></span>
-        <span className={"rp-txt" + (activa ? "" : " rp-vacio")}>{activa ? activa.nombre : "Seleccionar entrenamiento"}</span>
-        <span className="rp-flecha"><Ic n="chev-d" /></span>
-      </button>
-      <div className="rp-panel" hidden={!abierto}>
-        {rutinas.length ? (
-          rutinas.map((r) => (
-            <button type="button" className="rp-item" key={r.id} aria-current={r.id === activa?.id} onClick={() => { onChange(r.id); setAbierto(false); }}>
-              {r.nombre}
-              <span className="rp-check">{r.id === activa?.id && <Ic n="check" />}</span>
-            </button>
-          ))
-        ) : (
-          <div className="empty">No hay rutinas.</div>
-        )}
-      </div>
-    </div>
+    <select id={id} value={activa?.id || ""} onChange={(e) => onChange(e.target.value)}>
+      {rutinas.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
+    </select>
   );
 }

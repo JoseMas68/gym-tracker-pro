@@ -1,9 +1,10 @@
-/* Tailwind 4 sin preflight: la app conserva su hoja de estilos original (styles/app.css)
+/* Tailwind 4 sin preflight: la app conserva su hoja de estilos original (styles/app.css) y las mejoras van en styles/mejoras.css
    y Tailwind queda disponible como utilidades para pantallas nuevas. */
 @layer theme, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./styles/app.css";
+@import "./styles/mejoras.css";
 
 /* Añadidos del port */
 .auth-wrap{min-height:100dvh;display:grid;place-items:center;padding:24px}

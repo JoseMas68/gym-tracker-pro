@@ -1,5 +1,7 @@
 // Núcleo del dominio: tipos, fechas, grupos musculares y validación de registros.
 // Portado de la app original (index.html); todas las funciones son puras.
+import { CATALOGO_BASE, claveEjercicio, grupoDe, type Ejercicio } from "./catalogo";
+export { MUSCULOS, grupoConocido, grupoDe, norm } from "./catalogo";
 
 export type SetReg = { peso: number; reps: number; rir: number | null };
 export type Registro = {
@@ -35,14 +37,18 @@ export function lunesDe(iso: string): string {
 }
 export function fmtFecha(iso: string): string {
   const d = new Date(iso + "T00:00:00");
-  return isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "");
+  if (isNaN(d.getTime())) return String(iso);
+  const otroAnio = d.getFullYear() !== new Date().getFullYear();
+  return d.toLocaleDateString("es-ES", { day: "numeric", month: "short", ...(otroAnio && { year: "numeric" }) }).replace(".", "");
 }
+/** «1 serie», «3 series» */
+export const pl = (n: number, uno: string, varios: string): string => fmt(n) + " " + (n === 1 ? uno : varios);
 export function hace(iso: string): string {
   const n = diasEntre(iso, hoyISO());
   return n <= 0 ? "hoy" : n === 1 ? "ayer" : "hace " + n + " días";
 }
 export function fmt(n: number | string | null | undefined): string {
-  return Number(n || 0).toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  return Number(n || 0).toLocaleString("es-ES", { maximumFractionDigits: 1, useGrouping: true });
 }
 export const num = (x: unknown, def = 0): number => {
   if (x === null || x === undefined || x === "") return def;
@@ -58,60 +64,22 @@ export function hashStr(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-// ---------- Nombres y grupos musculares ----------
-export const norm = (s: unknown): string =>
-  String(s || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-export const MUSCULOS = ["Pecho", "Espalda", "Hombros", "Bíceps", "Tríceps", "Cuádriceps", "Isquiotibiales", "Glúteos", "Aductores", "Abdominales", "Gemelos", "Cardio", "Otros"];
-
-export const GRUPOS: Record<string, string> = {
- 'Leg Press':'Cuádriceps','Press Horizontal':'Pecho','Seated Leg Curling':'Isquiotibiales','Leg Extension':'Cuádriceps',
- 'Aductor':'Aductores','Peck Black':'Pecho','Peck Deck':'Pecho','Lat Pulldown':'Espalda','Pulley Row':'Espalda',
- 'Deltoid Press':'Hombros','Hammer Curl Biceps':'Bíceps','Romanian Deadlift':'Isquiotibiales','Sentadilla':'Cuádriceps',
- 'Press banca':'Pecho','Press militar':'Hombros','Curl bíceps':'Bíceps','Extensión tríceps':'Tríceps','Abdominales':'Abdominales',
- 'Gemelos':'Gemelos','Cardio':'Cardio','Lying Leg Curl':'Isquiotibiales','Abductor':'Glúteos','Hip Thrust máquina':'Glúteos',
- 'Gemelos en máquina':'Gemelos','Hack Squat':'Cuádriceps','Smith en cuclillas':'Cuádriceps','Sentadilla búlgara':'Cuádriceps',
- 'Peso muerto rumano':'Isquiotibiales','Peso muerto convencional':'Espalda','Zancadas con mancuernas':'Glúteos','Step up':'Glúteos',
- 'Gemelos de pie':'Gemelos','Press inclinado mancuernas':'Pecho','Aperturas con mancuernas':'Pecho','Cruce de poleas':'Pecho',
- 'Fondos en paralelas':'Pecho','Jalón al pecho':'Espalda','Remo con mancuerna':'Espalda','Remo en barra':'Espalda','Dominadas':'Espalda',
- 'Pullover en polea':'Espalda','Face pull':'Hombros','Elevaciones laterales':'Hombros','Pájaros con mancuernas':'Hombros',
- 'Press Arnold':'Hombros','Curl martillo':'Bíceps','Curl en polea':'Bíceps','Extensión tríceps en polea':'Tríceps',
- 'Fondos en banco':'Tríceps','Plancha':'Abdominales','Elevación de piernas':'Abdominales',
- // variantes con otra grafía que ya aparecían en el historial
- 'Elevación lateral':'Hombros','Peck back':'Pecho','Press de pechó plano':'Pecho','Press de pechó inclinado':'Pecho','Press de pecho plano':'Pecho','Press de pecho inclinado':'Pecho'
-};
-const GRUPOS_N: Record<string, string> = {};
-Object.keys(GRUPOS).forEach((k) => {
-  GRUPOS_N[norm(k)] = GRUPOS[k];
-});
-export function grupoDe(nombre: string): string {
-  return GRUPOS_N[norm(nombre)] || "Otros";
+// ---------- Catálogo para el selector ----------
+/** Bloques del selector. Si en el historial un ejercicio aparece con otro de sus nombres, se ofrece ese. */
+export function gruposCatalogo(datos: Registro[], propios: Ejercicio[] = []): { titulo: string; items: string[] }[] {
+  const usados = new Map(ejercicios(datos).map((n) => [claveEjercicio(n), n]));
+  const grupos = new Map<string, string[]>();
+  const vistos = new Set<string>();
+  CATALOGO_BASE.forEach((e) => {
+    vistos.add(e.id);
+    if (!grupos.has(e.bloque)) grupos.set(e.bloque, []);
+    grupos.get(e.bloque)!.push(usados.get(e.id) ?? e.nombre);
+  });
+  const tuyos = [...propios.map((e) => e.nombre), ...usados.values()].filter((n) => !vistos.has(claveEjercicio(n)) && !!vistos.add(claveEjercicio(n)));
+  const out = [...grupos].map(([titulo, items]) => ({ titulo, items }));
+  return tuyos.length ? [{ titulo: "Tus ejercicios", items: tuyos.sort((a, b) => a.localeCompare(b, "es")) }, ...out] : out;
 }
-export const grupoConocido = (nombre: string): boolean => !!GRUPOS_N[norm(nombre)];
-
-// Catálogo base del selector de ejercicios, por bloques
-export const CATALOGO: { titulo: string; items: string[] }[] = [
-  { titulo: "Pierna · máquina", items: ["Leg Press", "Leg Extension", "Seated Leg Curling", "Lying Leg Curl", "Aductor", "Abductor", "Hip Thrust máquina", "Gemelos en máquina", "Hack Squat", "Smith en cuclillas"] },
-  { titulo: "Pierna · libre", items: ["Sentadilla", "Sentadilla búlgara", "Peso muerto rumano", "Peso muerto convencional", "Zancadas con mancuernas", "Step up", "Gemelos de pie"] },
-  { titulo: "Pecho", items: ["Press Horizontal", "Press banca", "Press inclinado mancuernas", "Peck Deck", "Peck Black", "Aperturas con mancuernas", "Cruce de poleas", "Fondos en paralelas"] },
-  { titulo: "Espalda", items: ["Lat Pulldown", "Jalón al pecho", "Pulley Row", "Remo con mancuerna", "Remo en barra", "Dominadas", "Pullover en polea", "Face pull"] },
-  { titulo: "Hombro", items: ["Deltoid Press", "Press militar", "Elevaciones laterales", "Pájaros con mancuernas", "Press Arnold"] },
-  { titulo: "Brazo", items: ["Hammer Curl Biceps", "Curl bíceps", "Curl martillo", "Curl en polea", "Extensión tríceps", "Extensión tríceps en polea", "Fondos en banco"] },
-  { titulo: "Core y cardio", items: ["Abdominales", "Plancha", "Elevación de piernas", "Cardio"] },
-];
-const BASE = new Set(CATALOGO.flatMap((g) => g.items));
-/** Grupos del selector: catálogo base + «Tus ejercicios» (los del historial que no están en él). */
-export function gruposCatalogo(datos: Registro[]): { titulo: string; items: string[] }[] {
-  const propios = ejercicios(datos).filter((n) => !BASE.has(n));
-  return propios.length ? [...CATALOGO, { titulo: "Tus ejercicios", items: propios }] : CATALOGO;
-}
-export const nombresCatalogo = (datos: Registro[]): string[] => gruposCatalogo(datos).flatMap((g) => g.items);
+export const nombresCatalogo = (datos: Registro[], propios: Ejercicio[] = []): string[] => gruposCatalogo(datos, propios).flatMap((g) => g.items);
 
 // ---------- Validación y migración de registros ----------
 export const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,11 +142,19 @@ export function migrarDatos(arr: unknown): Registro[] {
 export const volumen = (d: Registro): number => d.sets.reduce((s, x) => s + x.peso * x.reps, 0);
 export const ordenarDesc = (arr: Registro[]): Registro[] => [...arr].sort((a, b) => b.fecha.localeCompare(a.fecha));
 export const fechasUnicas = (datos: Registro[]): string[] => [...new Set(datos.map((d) => d.fecha))].sort();
+/** Un nombre por ejercicio: si aparece con varios (sinónimos del catálogo), el último que usaste. */
 export function ejercicios(datos: Registro[]): string[] {
-  return [...new Set(datos.map((d) => d.maquina))].sort((a, b) => a.localeCompare(b, "es"));
+  const m = new Map<string, Registro>();
+  datos.forEach((d) => {
+    const k = claveEjercicio(d.maquina),
+      p = m.get(k);
+    if (!p || d.fecha >= p.fecha) m.set(k, d);
+  });
+  return [...m.values()].map((d) => d.maquina).sort((a, b) => a.localeCompare(b, "es"));
 }
+export const mismoEjercicio = (a: string, b: string): boolean => a === b || claveEjercicio(a) === claveEjercicio(b);
 export const sesionesEjercicio = (datos: Registro[], n: string): Registro[] =>
-  datos.filter((d) => d.maquina === n).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.updatedAt || "").localeCompare(String(b.updatedAt || "")));
+  datos.filter((d) => mismoEjercicio(d.maquina, n)).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.updatedAt || "").localeCompare(String(b.updatedAt || "")));
 export const estimarRM = (peso: number, reps: number): number => (!peso || !reps ? 0 : peso * (1 + reps / 30));
 export const ultimaEjecucion = (datos: Registro[], n: string): Registro | null => {
   const s = sesionesEjercicio(datos, n);
@@ -232,7 +208,14 @@ export function resumenSets(sets: SetReg[]): string {
   if (!sets || !sets.length) return "";
   const iguales = sets.every((s) => s.peso === sets[0].peso && s.reps === sets[0].reps);
   if (iguales) return sets.length + (sets.length === 1 ? " serie de " : " series de ") + fmt(sets[0].peso) + " kg × " + sets[0].reps;
-  return sets.map((s) => fmt(s.peso) + " × " + s.reps).join(" · ") + " (kg × reps)";
+  // Series seguidas con el mismo peso se juntan: «65 kg × 12, 11, 10 · 70 kg × 8»
+  const tramos: { peso: number; reps: number[] }[] = [];
+  sets.forEach((s) => {
+    const u = tramos[tramos.length - 1];
+    if (u && u.peso === s.peso) u.reps.push(s.reps);
+    else tramos.push({ peso: s.peso, reps: [s.reps] });
+  });
+  return tramos.map((t) => fmt(t.peso) + " kg × " + t.reps.join(", ")).join(" · ");
 }
 
 // ---------- Fusión de copias ----------

@@ -68,6 +68,7 @@ describe("otros", () => {
   });
   it("resumenSets", () => {
     expect(resumenSets([{ peso: 60, reps: 10, rir: null }, { peso: 60, reps: 10, rir: null }])).toBe("2 series de 60 kg × 10");
+    expect(resumenSets([{ peso: 60, reps: 10, rir: null }, { peso: 60, reps: 9, rir: null }, { peso: 1062.5, reps: 5, rir: 1 }])).toBe("60 kg × 10, 9 · 1.062,5 kg × 5");
   });
   it("parecidos distingue aductor de abductor", () => {
     expect(parecidos("Aductor", "Abductor")).toBe(false);

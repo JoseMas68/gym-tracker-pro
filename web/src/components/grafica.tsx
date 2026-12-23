@@ -31,22 +31,25 @@ export function opcionesEjes(c: Colores, extra: Record<string, unknown> = {}): a
     ...extra,
   };
 }
-export function configLinea(c: Colores, ctx: CanvasRenderingContext2D, labels: string[], valores: number[], color: string, etiqueta: string): ChartConfiguration {
+export function configLinea(c: Colores, ctx: CanvasRenderingContext2D, labels: string[], valores: number[], color: string, etiqueta: string, desdeCero = false): ChartConfiguration {
   const grad = ctx.createLinearGradient(0, 0, 0, 280);
   grad.addColorStop(0, conAlfa(color, 0.35));
   grad.addColorStop(1, conAlfa(color, 0));
   const opts = opcionesEjes(c);
+  // Eje ajustado al rango: de 55 a 65 kg es mucho progreso y desde cero parecería una línea plana.
+  opts.scales.y.beginAtZero = desdeCero;
+  opts.scales.y.grace = "15%";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   opts.plugins.tooltip.callbacks = { label: (i: any) => fmt(i.parsed.y) + " " + etiqueta };
   return {
     type: "line",
-    data: { labels, datasets: [{ data: valores, borderColor: color, borderWidth: 3, backgroundColor: grad, tension: 0.35, fill: true, pointRadius: valores.length < 4 ? 4 : 0, pointHoverRadius: 5, pointBackgroundColor: color, pointHitRadius: 16 }] },
+    data: { labels, datasets: [{ data: valores, borderColor: color, borderWidth: 3, backgroundColor: grad, tension: 0.2, fill: true, pointRadius: valores.length > 40 ? 0 : 3.5, pointHoverRadius: 5, pointBackgroundColor: color, pointHitRadius: 16 }] },
     options: opts,
   };
 }
 
 /** `construir` devuelve la configuración, o null si no hay datos (se muestra `vacio`). `deps` decide cuándo se repinta. */
-export function Grafica({ construir, deps, vacio }: { construir: (c: Colores, ctx: CanvasRenderingContext2D) => ChartConfiguration | null; deps: unknown[]; vacio: string }) {
+export function Grafica({ construir, deps, vacio, titulo }: { titulo: string;  construir: (c: Colores, ctx: CanvasRenderingContext2D) => ChartConfiguration | null; deps: unknown[]; vacio: string }) {
   const { claro } = useGym();
   const canvas = useRef<HTMLCanvasElement>(null);
   const aviso = useRef<HTMLDivElement>(null);
@@ -63,7 +66,7 @@ export function Grafica({ construir, deps, vacio }: { construir: (c: Colores, ct
   }, [claro, ...deps]);
   return (
     <>
-      <canvas ref={canvas} />
+      <canvas ref={canvas} role="img" aria-label={titulo} />
       <div className="empty chart-empty" ref={aviso} hidden>{vacio}</div>
     </>
   );

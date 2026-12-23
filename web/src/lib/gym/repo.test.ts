@@ -55,6 +55,20 @@ describe("aislamiento entre usuarios", () => {
     expect(b.sesion).toBeNull();
     expect(b.ajustes.descanso).toBe(90);
   });
+  it("medidas y fichas de ejercicio son por usuario", async (ctx) => {
+    if (!hayBD) return ctx.skip();
+    await repo.guardarMedidas(A, [{ fecha: "2026-12-01", peso: 80 }], []);
+    await repo.guardarMedidas(B, [{ fecha: "2026-12-01", peso: 65 }], []);
+    await repo.guardarEjercicios(A, [{ nombre: "Press banca", principal: "Pecho", secundarios: ["Tríceps"], paso: 1.25 }], []);
+    await repo.guardarMedidas(B, [], ["2026-12-01"]);
+    await repo.guardarEjercicios(B, [], [(await repo.cargarEstado(A)).propios[0].id]);
+    const a = await repo.cargarEstado(A),
+      b = await repo.cargarEstado(B);
+    expect(a.medidas.map((m) => m.peso)).toEqual([80]);
+    expect(a.propios).toMatchObject([{ nombre: "Press banca", paso: 1.25, secundarios: ["Tríceps"] }]);
+    expect(b.medidas).toEqual([]);
+    expect(b.propios).toEqual([]);
+  });
   it("al borrar el usuario desaparecen todos sus datos", async (ctx) => {
     if (!hayBD) return ctx.skip();
     await prisma.user.delete({ where: { id: A } });

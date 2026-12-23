@@ -20,3 +20,9 @@ export async function guardarSesion(sesion: unknown) {
 export async function guardarAjustes(parcial: Partial<Ajustes>) {
   return repo.guardarAjustes(await requireUserId(), parcial);
 }
+export async function guardarMedidas(upserts: unknown[], borradas: string[]) {
+  return repo.guardarMedidas(await requireUserId(), upserts, borradas);
+}
+export async function guardarEjercicios(upserts: unknown[], borrados: string[]) {
+  return repo.guardarEjercicios(await requireUserId(), upserts, borrados);
+}

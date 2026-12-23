@@ -5,3 +5,6 @@ node_modules
 src/generated
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Secretos del despliegue en VPS
+.env.vps

@@ -1,17 +1,26 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { Ic } from "@/components/icons";
 
 const ENLACES = [
   { r: "/rutina", i: "list", t: "Rutina", d: "Planifica tus días de entrenamiento" },
-  { r: "/musculos", i: "pulse", t: "Músculos", d: "Series por semana y mapa de fatiga" },
-  { r: "/herramientas", i: "sliders", t: "Herramientas", d: "Copia de seguridad, descanso, apariencia, ejercicios" },
-  { r: "/cuenta", i: "cloud", t: "Cuenta", d: "Tu sesión y preferencias de recomendaciones" },
+  { r: "/musculos", i: "pulse", t: "Músculos", d: "Series efectivas por semana y mapa de fatiga" },
+  { r: "/cuerpo", i: "scale", t: "Cuerpo", d: "Peso, medidas y fuerza relativa" },
+  { r: "/ejercicios", i: "dumbbell", t: "Ejercicios", d: "Catálogo, músculos y duplicados" },
+  { r: "/herramientas", i: "sliders", t: "Herramientas", d: "Copia de seguridad, descanso y apariencia" },
+  { r: "/cuenta", i: "user", t: "Cuenta", d: "Nombre, contraseña y sesiones abiertas" },
 ];
 export default function PaginaMas() {
+  // Este menú solo existe en el móvil: con pantalla ancha todo está ya en la barra de arriba.
+  const router = useRouter();
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 821px)").matches) router.replace("/");
+  }, [router]);
   return (
     <section className="page active">
-      <h2 className="page-title">Más</h2>
+      <h1 className="page-title">Más</h1>
       <div className="card">
         <div className="exlist hub">
           {ENLACES.map((e) => (

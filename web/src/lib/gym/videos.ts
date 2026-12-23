@@ -1,4 +1,6 @@
 // Vídeos de técnica (YouTube) por ejercicio.
+import { ejercicioBase } from "./catalogo";
+
 export type MapaVideos = Record<string, string>;
 export type MapaOcultos = Record<string, boolean>;
 
@@ -59,7 +61,13 @@ export const VIDEOS: Record<string, { id: string; tip: string }> = {
 // Grafías alternativas que comparten vídeo con el ejercicio principal
 const VIDEO_ALIAS: Record<string, string> = { "Elevación lateral": "Elevaciones laterales", "Peck back": "Peck Black" };
 
-const nombreVideo = (nombre: string) => (VIDEOS[nombre] ? nombre : VIDEO_ALIAS[nombre] || nombre);
+/** El vídeo se busca por el nombre exacto y, si no hay, por los otros nombres del mismo ejercicio. */
+const nombreVideo = (nombre: string) => {
+  if (VIDEOS[nombre]) return nombre;
+  if (VIDEO_ALIAS[nombre]) return VIDEO_ALIAS[nombre];
+  const b = ejercicioBase(nombre);
+  return (b && [b.nombre, ...b.alias].find((n) => VIDEOS[n])) || nombre;
+};
 export function videoIdDe(nombre: string, propios: MapaVideos, ocultos: MapaOcultos): string {
   if (!nombre) return "";
   if (propios[nombre]) return propios[nombre];

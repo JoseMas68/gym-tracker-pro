@@ -14,12 +14,12 @@ const PAGINAS: { ruta: string; titulo: string; icono: string }[] = [
   { ruta: "/rutina", titulo: "Rutina", icono: "list" },
   { ruta: "/progreso", titulo: "Progreso", icono: "trend" },
   { ruta: "/musculos", titulo: "Músculos", icono: "pulse" },
+  { ruta: "/cuerpo", titulo: "Cuerpo", icono: "scale" },
   { ruta: "/historial", titulo: "Historial", icono: "clock" },
   { ruta: "/herramientas", titulo: "Herramientas", icono: "sliders" },
-  { ruta: "/cuenta", titulo: "Cuenta", icono: "cloud" },
 ];
-const TITULOS: Record<string, string> = { ...Object.fromEntries(PAGINAS.map((p) => [p.ruta, p.titulo])), "/mas": "Más" };
-const TAB_DE: Record<string, string> = { "/rutina": "/mas", "/musculos": "/mas", "/herramientas": "/mas", "/cuenta": "/mas" };
+const TITULOS: Record<string, string> = { ...Object.fromEntries(PAGINAS.map((p) => [p.ruta, p.titulo])), "/mas": "Más", "/cuenta": "Cuenta", "/ejercicios": "Ejercicios" };
+const TAB_DE: Record<string, string> = { "/rutina": "/mas", "/musculos": "/mas", "/herramientas": "/mas", "/cuenta": "/mas", "/cuerpo": "/mas", "/ejercicios": "/mas" };
 
 export function AppShell({ inicial, usuario, children }: { inicial: EstadoApp; usuario: { nombre: string; email: string }; children: ReactNode }) {
   return (
@@ -36,8 +36,9 @@ export function AppShell({ inicial, usuario, children }: { inicial: EstadoApp; u
 
 function Marco({ children }: { children: ReactNode }) {
   const ruta = usePathname();
-  const { claro, setAjustes, usuario } = useGym();
+  const { usuario } = useGym();
   const tab = TAB_DE[ruta] || ruta;
+  const activa = ruta === "/ejercicios" ? "/herramientas" : ruta;
 
   // Que la barra de sesión se pegue justo debajo de la barra superior
   useEffect(() => {
@@ -58,7 +59,7 @@ function Marco({ children }: { children: ReactNode }) {
   useEffect(() => setMontado(true), []);
 
   const Tab = ({ r, icono, txt, centro }: { r: string; icono: string; txt: string; centro?: boolean }) => (
-    <Link href={r} className={"tab" + (centro ? " center" : "") + (tab === r ? " active" : "")} aria-label={centro ? txt : undefined} style={{ textDecoration: "none" }}>
+    <Link href={r} className={"tab" + (centro ? " center" : "") + (tab === r ? " active" : "")} aria-current={tab === r ? "page" : undefined} style={{ textDecoration: "none" }}>
       {centro ? <span className="fab"><Ic n={icono} /></span> : <Ic n={icono} />}
       <span className="lbl">{txt}</span>
     </Link>
@@ -69,32 +70,30 @@ function Marco({ children }: { children: ReactNode }) {
         <header className="top">
           <div className="brand">
             <div className="brand-mark"><Ic n="dumbbell" /></div>
-            <div>
-              <div className="logo">GYM TRACKER <span>PRO</span></div>
-              <div className="subtitle">Tu evolución. Tu fuerza. Tu progreso.</div>
-            </div>
+            <div className="logo">Gym Tracker Pro</div>
           </div>
-          <span className="pill">● {usuario.nombre || usuario.email}</span>
+          <div className="top-acciones">
+            <EstadoGuardado />
+            <BotonTema />
+            <Link href="/cuenta" className="pill" aria-current={ruta === "/cuenta" ? "page" : undefined}><Ic n="user" />{usuario.nombre || usuario.email}</Link>
+          </div>
         </header>
         <div className="topbar">
           <div className="left">
             <div className="brand-mark"><Ic n="dumbbell" /></div>
             <h1>{TITULOS[ruta] || "Gym Tracker"}</h1>
           </div>
-          <button type="button" className="icon-btn" aria-label="Cambiar entre tema claro y oscuro" onClick={() => setAjustes({ tema: claro ? "oscuro" : "claro" })}>
-            <Ic n={claro ? "moon" : "sun"} />
-          </button>
+          <div className="top-acciones"><EstadoGuardado /><BotonTema /></div>
         </div>
         <nav id="menuPrincipal" aria-label="Menú principal">
           {PAGINAS.map((p) => (
-            <Link key={p.ruta} href={p.ruta} className={"nav-btn" + (ruta === p.ruta ? " active" : "")} style={{ textDecoration: "none" }}>
+            <Link key={p.ruta} href={p.ruta} className={"nav-btn" + (activa === p.ruta ? " active" : "")} aria-current={activa === p.ruta ? "page" : undefined} style={{ textDecoration: "none" }}>
               <Ic n={p.icono} />
               {p.titulo}
             </Link>
           ))}
         </nav>
-        {montado ? children : null}
-        <footer>GYM TRACKER PRO · v5.0</footer>
+        {montado ? children : <Esqueleto />}
       </div>
       <nav className="tabbar" aria-label="Navegación principal">
         <Tab r="/" icono="home" txt="Inicio" />
@@ -104,5 +103,39 @@ function Marco({ children }: { children: ReactNode }) {
         <Tab r="/mas" icono="more" txt="Más" />
       </nav>
     </>
+  );
+}
+
+function Esqueleto() {
+  return (
+    <div className="esqueleto" role="status" aria-label="Cargando tus datos">
+      <div className="card" /><div className="card" /><div className="card" />
+    </div>
+  );
+}
+/** Dice si lo último que has hecho ya está en el servidor. Si no, deja reintentarlo. */
+function EstadoGuardado() {
+  const { guardado, sincronizar } = useGym();
+  // Un guardado normal dura un instante: solo se enseña si tarda.
+  const [tarda, setTarda] = useState(false);
+  useEffect(() => {
+    if (guardado !== "guardando") return setTarda(false);
+    const t = setTimeout(() => setTarda(true), 600);
+    return () => clearTimeout(t);
+  }, [guardado]);
+  if (guardado === "pendiente")
+    return (
+      <button type="button" className="guardado pendiente" onClick={() => void sincronizar()} title="Los cambios están a salvo en este dispositivo y se enviarán solos en cuanto haya conexión.">
+        <Ic n="refresh" />Sin enviar<span className="largo"> · Reintentar</span>
+      </button>
+    );
+  return <span className="guardado" role="status">{tarda ? "Guardando…" : ""}</span>;
+}
+function BotonTema() {
+  const { claro, setAjustes } = useGym();
+  return (
+    <button type="button" className="icon-btn" aria-label={claro ? "Usar tema oscuro" : "Usar tema claro"} onClick={() => setAjustes({ tema: claro ? "oscuro" : "claro" })}>
+      <Ic n={claro ? "moon" : "sun"} />
+    </button>
   );
 }

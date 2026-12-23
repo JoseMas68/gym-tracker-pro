@@ -1,42 +1,20 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import { Ic } from "@/components/icons";
-import { RutinaPicker } from "@/components/pickers";
+import { EjercicioPicker, RutinaPicker } from "@/components/pickers";
 import { useGym } from "@/components/store";
-import { useUI } from "@/components/ui";
-import { grupoDe, nombresCatalogo, num, nuevoId } from "@/lib/gym/core";
-import { resumenRutina, type Rutina } from "@/lib/gym/rutinas";
+import { Dialogo, useUI } from "@/components/ui";
+import { MUSCULOS, limpiarEjercicio } from "@/lib/gym/catalogo";
+import { grupoDe, gruposCatalogo, num, nuevoId, pl } from "@/lib/gym/core";
+import { resumenRutina, type EjercicioRutina, type Rutina } from "@/lib/gym/rutinas";
 
 export default function PaginaRutina() {
-  const { datos, rutinas, rutinaActiva: r, setRutinas, elegirRutina, snapshot, ofrecerDeshacer } = useGym();
+  const { rutinas, rutinaActiva: r, setRutinas, elegirRutina, snapshot, ofrecerDeshacer } = useGym();
   const ui = useUI();
+  const [editando, setEditando] = useState<number | null>(null); // -1 = nuevo
   const cambiar = (fn: (r: Rutina) => Rutina) => r && setRutinas(rutinas.map((x) => (x.id === r.id ? fn(x) : x)));
 
-  async function editarEjercicio(i: number) {
-    if (!r) return;
-    const nuevo = i < 0;
-    const e = nuevo ? { maquina: "", musculo: "", series: 3, repMin: 8, repMax: 12 } : r.ejercicios[i];
-    const res = await ui.abrirModal({
-      titulo: nuevo ? "Añadir ejercicio" : "Editar ejercicio",
-      campos: [
-        { id: "n", label: "Ejercicio", valor: e.maquina, lista: nombresCatalogo(datos), placeholder: "Ej. Leg Press" },
-        { id: "s", label: "Series", tipo: "number", valor: e.series, min: 1, max: 20 },
-        { id: "a", label: "Repeticiones mínimas", tipo: "number", valor: e.repMin, min: 1, max: 100 },
-        { id: "b", label: "Repeticiones máximas", tipo: "number", valor: e.repMax, min: 1, max: 100 },
-      ],
-      botones: [{ texto: "Cancelar", valor: "no", clase: "secondary" }, { texto: "Guardar", valor: "si", clase: "green" }],
-    });
-    if (!res || res.boton !== "si") return;
-    const nombre = res.valores.n.trim(),
-      series = Math.round(num(res.valores.s, 0)),
-      a = Math.round(num(res.valores.a, 0)),
-      b = Math.round(num(res.valores.b, 0));
-    if (!nombre || series < 1 || series > 20 || a < 1 || b < a) return ui.toast("Revisa el nombre, las series (1-20) y el rango de repeticiones", "err");
-    const musculo = !nuevo && e.maquina === nombre && e.musculo ? e.musculo : grupoDe(nombre);
-    const reg = { maquina: nombre, musculo, series, repMin: a, repMax: b };
-    cambiar((x) => ({ ...x, ejercicios: nuevo ? [...x.ejercicios, reg] : x.ejercicios.map((y, j) => (j === i ? reg : y)) }));
-    ui.toast(nuevo ? "Ejercicio añadido" : "Ejercicio actualizado");
-  }
   const mover = (i: number, d: number) => {
     const j = i + d;
     if (!r || j < 0 || j >= r.ejercicios.length) return;
@@ -76,47 +54,111 @@ export default function PaginaRutina() {
 
   return (
     <section className="page active">
-      <h2 className="page-title">Rutina</h2>
+      <h1 className="page-title">Rutina</h1>
       <div className="card">
-        <h2 className="section-title">Plan de entrenamiento</h2>
-        <p className="muted small-text" style={{ marginTop: -6 }}>
-          Aquí solo se <b>planifica</b>: ejercicios, orden, series y rango de repeticiones. Para ejecutarla, ve a <b>Entrenamiento</b> y pulsa «Empezar entreno».
-        </p>
-        <div className="field" style={{ marginTop: 14 }}>
-          <label>Elige una rutina</label>
-          <RutinaPicker rutinas={rutinas} activa={r} onChange={elegirRutina} />
+        <div className="field">
+          <label htmlFor="rutinaPlan">Rutina</label>
+          <div className="con-boton">
+            <RutinaPicker id="rutinaPlan" rutinas={rutinas} activa={r} onChange={elegirRutina} />
+            <button className="btn secondary" type="button" onClick={nueva}><Ic n="plus" />Nueva</button>
+          </div>
         </div>
-        <div className="form-actions" style={{ marginTop: 0, marginBottom: 14 }}>
-          <button className="btn secondary" type="button" onClick={nueva}><Ic n="plus" />Nueva rutina</button>
-        </div>
-        <div className="muted small-text">{r ? resumenRutina(r) : ""}</div>
+        <p className="muted small-text">{r ? resumenRutina(r) : ""}</p>
         <div style={{ marginTop: 12 }}>
           {!r ? (
             <div className="empty">No hay rutinas. Crea una.</div>
           ) : r.ejercicios.length ? (
             r.ejercicios.map((e, i) => (
               <div className="routine-item" key={i + e.maquina}>
-                <div className="idx">{i + 1}</div>
-                <div className="info"><b>{e.maquina}</b><small>{e.musculo || grupoDe(e.maquina)} · {e.series} series · {e.repMin}-{e.repMax} reps</small></div>
-                <div className="ops">
-                  <button type="button" aria-label="Subir" onClick={() => mover(i, -1)}><Ic n="chev-u" /></button>
-                  <button type="button" aria-label="Bajar" onClick={() => mover(i, 1)}><Ic n="chev-d" /></button>
-                  <button type="button" aria-label="Editar" onClick={() => editarEjercicio(i)}><Ic n="edit" /></button>
-                  <button type="button" aria-label="Quitar" onClick={() => quitar(i)}><Ic n="x" /></button>
-                </div>
+                <button type="button" className="info" onClick={() => setEditando(i)} aria-label={"Editar " + e.maquina}>
+                  <b>{e.maquina}</b><small>{e.musculo || grupoDe(e.maquina)} · {pl(e.series, "serie", "series")} de {e.repMin}-{e.repMax}</small>
+                </button>
+                <button type="button" className="ico-btn" aria-label={"Subir " + e.maquina} disabled={i === 0} onClick={() => mover(i, -1)}><Ic n="chev-u" /></button>
+                <button type="button" className="ico-btn" aria-label={"Bajar " + e.maquina} disabled={i === r.ejercicios.length - 1} onClick={() => mover(i, 1)}><Ic n="chev-d" /></button>
               </div>
             ))
           ) : (
-            <div className="empty">Esta rutina está vacía. Añade ejercicios.</div>
+            <div className="empty">Esta rutina está vacía. Añade el primer ejercicio.</div>
           )}
         </div>
         <div className="form-actions">
-          <button className="btn secondary" type="button" onClick={() => editarEjercicio(-1)}><Ic n="plus" />Añadir ejercicio</button>
-          <button className="btn secondary" type="button" onClick={renombrar}><Ic n="edit" />Renombrar</button>
-          <button className="btn red" type="button" onClick={borrar}><Ic n="trash" />Eliminar rutina</button>
+          <button className="btn secondary" type="button" onClick={() => setEditando(-1)}><Ic n="plus" />Añadir ejercicio</button>
+          <Link className="btn" href="/entrenamiento"><Ic n="play" />Ir a entrenar</Link>
         </div>
-        <div className="form-actions"><Link className="btn green" href="/entrenamiento"><Ic n="play" />Ejecutar en Entrenamiento</Link></div>
+        <div className="acciones-menores">
+          <button className="btn small ghost" type="button" onClick={renombrar}>Cambiar nombre</button>
+          <button className="btn small ghost peligro" type="button" onClick={borrar}>Eliminar rutina</button>
+        </div>
       </div>
+      {r && editando !== null && (
+        <EditarEjercicio
+          inicial={r.ejercicios[editando]}
+          cerrar={() => setEditando(null)}
+          quitar={editando >= 0 ? () => { quitar(editando); setEditando(null); } : undefined}
+          guardar={(e) => {
+            cambiar((x) => ({ ...x, ejercicios: editando < 0 ? [...x.ejercicios, e] : x.ejercicios.map((y, j) => (j === editando ? e : y)) }));
+            setEditando(null);
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function EditarEjercicio({ inicial, cerrar, quitar, guardar }: { inicial?: EjercicioRutina; cerrar: () => void; quitar?: () => void; guardar: (e: EjercicioRutina) => void }) {
+  const { datos, cat, propios, setPropios } = useGym();
+  const [valor, setValor] = useState(inicial?.maquina ?? "");
+  const [otro, setOtro] = useState("");
+  const [musculo, setMusculo] = useState("Pecho");
+  const [series, setSeries] = useState(String(inicial?.series ?? 3));
+  const [min, setMin] = useState(String(inicial?.repMin ?? 8));
+  const [max, setMax] = useState(String(inicial?.repMax ?? 12));
+  const [err, setErr] = useState<{ nombre?: string; num?: string }>({});
+  const nuevo = valor === "OTRA";
+  function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    const nombre = (nuevo ? otro : valor).replace(/\s+/g, " ").trim();
+    const s = num(series, 0),
+      a = num(min, 0),
+      b = num(max, 0);
+    const er: typeof err = {};
+    if (!nombre) er.nombre = nuevo ? "Escribe el nombre." : "Elige un ejercicio.";
+    if (![s, a, b].every(Number.isInteger) || s < 1 || s > 20 || a < 1 || b < a || b > 100) er.num = "Entre 1 y 20 series, y el mínimo de repeticiones no puede pasar del máximo.";
+    setErr(er);
+    if (er.nombre || er.num) return;
+    if (nuevo && !cat.de(nombre)) {
+      const ficha = limpiarEjercicio({ nombre, principal: musculo });
+      if (ficha) setPropios([...propios, ficha]);
+    }
+    const m = nombre === inicial?.maquina ? inicial.musculo : cat.de(nombre)?.principal ?? (nuevo ? musculo : datos.find((d) => d.maquina === nombre)?.muscle ?? grupoDe(nombre));
+    guardar({ maquina: nombre, musculo: m, series: s, repMin: a, repMax: b });
+  }
+  return (
+    <Dialogo titulo={inicial ? "Editar ejercicio" : "Añadir ejercicio"} cerrar={cerrar}>
+      <form onSubmit={enviar} noValidate>
+        <div className="field">
+          <label htmlFor="rutEjercicio">Ejercicio</label>
+          <EjercicioPicker id="rutEjercicio" valor={valor} grupos={gruposCatalogo(datos, propios)} onChange={setValor} />
+          {err.nombre && <p className="campo-err" role="alert">{err.nombre}</p>}
+        </div>
+        {nuevo && (
+          <div className="grid two">
+            <div className="field"><label htmlFor="rutOtro">Nombre</label><input id="rutOtro" maxLength={80} value={otro} onChange={(e) => setOtro(e.target.value)} /></div>
+            <div className="field"><label htmlFor="rutMusculo">Músculo principal</label><select id="rutMusculo" value={musculo} onChange={(e) => setMusculo(e.target.value)}>{MUSCULOS.map((m) => <option key={m}>{m}</option>)}</select></div>
+          </div>
+        )}
+        <div className="grid tres">
+          <div className="field"><label htmlFor="rutSeries">Series</label><input id="rutSeries" type="number" inputMode="numeric" value={series} onChange={(e) => setSeries(e.target.value)} /></div>
+          <div className="field"><label htmlFor="rutMin">Reps mín.</label><input id="rutMin" type="number" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} /></div>
+          <div className="field"><label htmlFor="rutMax">Reps máx.</label><input id="rutMax" type="number" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} /></div>
+        </div>
+        {err.num && <p className="campo-err" role="alert">{err.num}</p>}
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={cerrar}>Cancelar</button>
+          <button type="submit" className="btn">{inicial ? "Guardar" : "Añadir"}</button>
+        </div>
+        {quitar && <button type="button" className="btn small ghost peligro block" style={{ marginTop: 12 }} onClick={quitar}>Quitar de la rutina</button>}
+      </form>
+    </Dialogo>
   );
 }

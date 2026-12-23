@@ -1,0 +1,61 @@
+# Instalación en un VPS con Traefik (el de Dokploy): app + PostgreSQL propio.
+#   docker compose -f compose.vps.yml --env-file .env.vps up -d --build
+# Variables en .env.vps: DOMINIO, POSTGRES_PASSWORD, BETTER_AUTH_SECRET, SIGNUP_ALLOWED_EMAILS, DISABLE_SIGNUP
+name: gym-tracker
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gym
+      POSTGRES_DB: gymtracker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta en .env.vps}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      interna:
+        aliases: [gym-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gym -d gymtracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_APP_URL: https://${DOMINIO:?falta en .env.vps}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # «gym-db» y no «db»: la app también está en la red compartida, donde ese nombre podría ser de otro.
+      # La contraseña va dentro de una URL: usa solo letras y números (openssl rand -hex 24).
+      DATABASE_URL: postgresql://gym:${POSTGRES_PASSWORD}@gym-db:5432/gymtracker?schema=public
+      BETTER_AUTH_URL: https://${DOMINIO}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?falta en .env.vps}
+      SIGNUP_ALLOWED_EMAILS: ${SIGNUP_ALLOWED_EMAILS:-}
+      DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
+    networks: [interna, traefik]
+    mem_limit: 768m
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.gym-tracker.rule=Host(`${DOMINIO}`)
+      - traefik.http.routers.gym-tracker.entrypoints=websecure
+      - traefik.http.routers.gym-tracker.tls.certresolver=letsencrypt
+      - traefik.http.routers.gym-tracker-http.rule=Host(`${DOMINIO}`)
+      - traefik.http.routers.gym-tracker-http.entrypoints=web
+      - traefik.http.routers.gym-tracker-http.middlewares=redirect-to-https@file
+      - traefik.http.services.gym-tracker.loadbalancer.server.port=3000
+
+volumes:
+  pgdata:
+
+networks:
+  interna:
+  traefik:
+    external: true
+    name: dokploy-network

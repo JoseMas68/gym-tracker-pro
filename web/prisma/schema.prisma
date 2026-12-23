@@ -18,11 +18,13 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  sessions Session[]
-  accounts Account[]
-  workouts Workout[]
-  routines Routine[]
-  state    UserState?
+  sessions     Session[]
+  accounts     Account[]
+  workouts     Workout[]
+  routines     Routine[]
+  state        UserState?
+  measurements BodyMeasurement[]
+  exercises    Exercise[]
 
   @@map("user")
 }
@@ -92,7 +94,7 @@ model RateLimit {
 model Workout {
   userId    String
   id        String
-  fecha     String   // AAAA-MM-DD en hora local del usuario
+  fecha     String // AAAA-MM-DD en hora local del usuario
   maquina   String
   muscle    String
   repMin    Int
@@ -140,9 +142,50 @@ model UserState {
   fusionIgnoradas   Json     @default("[]")
   aiLevel           String   @default("avanzado")
   trainingIntensity String   @default("moderada")
+  /// Ciclos de 3 semanas de carga y 1 de descarga
+  periodizar        Boolean  @default(true)
   updatedAt         DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_state")
+}
+
+/// Ejercicio propio del usuario, o su corrección de uno del catálogo base (src/lib/gym/catalogo.ts).
+/// El id es la clave del nombre normalizado: no puede haber dos fichas del mismo ejercicio.
+model Exercise {
+  userId      String
+  id          String
+  nombre      String
+  principal   String
+  secundarios String[]
+  /// Salto de los botones − / + en kilos
+  paso        Float    @default(2.5)
+  /// El propio cuerpo es parte de la carga
+  corporal    Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@map("exercise")
+}
+
+/// Peso corporal y medidas. Una entrada por usuario y día.
+model BodyMeasurement {
+  userId    String
+  fecha     String // AAAA-MM-DD en hora local del usuario
+  peso      Float?
+  grasa     Float?
+  cintura   Float?
+  cadera    Float?
+  pecho     Float?
+  brazo     Float?
+  muslo     Float?
+  gemelo    Float?
+  updatedAt String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, fecha])
+  @@map("body_measurement")
 }

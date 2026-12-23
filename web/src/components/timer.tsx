@@ -1,12 +1,15 @@
 "use client";
 // Temporizador de descanso (reloj basado en la hora real). Aparece al marcar una serie.
+// En la pantalla de entreno va dentro de la barra de sesión; en el resto, flota abajo.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Ic } from "./icons";
 import { useGym } from "./store";
-import { useUI, vibrar } from "./ui";
+import { vibrar } from "./ui";
 
-type TimerApi = { iniciarDescanso: () => void; ocultar: () => void };
+type TimerApi = { iniciarDescanso: () => void; ocultar: () => void; anclar: () => () => void };
+type Vista = { visible: boolean; corriendo: boolean; seg: number; total: number; alternar: () => void; sumar: (d: number) => void; ocultar: () => void };
 const Ctx = createContext<TimerApi | null>(null);
+const VistaCtx = createContext<Vista | null>(null);
 export const useTimer = () => useContext(Ctx)!;
 
 function sonidoFin() {
@@ -28,11 +31,10 @@ function sonidoFin() {
 }
 
 export function TimerProvider({ children }: { children: ReactNode }) {
-  const { ajustes, setAjustes } = useGym();
-  const ui = useUI();
+  const { ajustes } = useGym();
   const descanso = ajustes.descanso;
   const [visible, setVisible] = useState(false);
-  const [expandido, setExpandido] = useState(false);
+  const [anclas, setAnclas] = useState(0);
   const [total, setTotal] = useState(descanso);
   const [seg, setSeg] = useState(descanso);
   const [corriendo, setCorriendo] = useState(false);
@@ -60,7 +62,6 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         setCorriendo(false);
         vibrar([250, 120, 250]);
         sonidoFin();
-        ui.toast("¡Descanso terminado! A por la siguiente serie");
         if (tOcultar.current) clearTimeout(tOcultar.current);
         tOcultar.current = setTimeout(() => {
           if (!finEn.current) setVisible(false);
@@ -70,7 +71,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     const iv = setInterval(tick, 250);
     tick();
     return () => clearInterval(iv);
-  }, [corriendo, ui]);
+  }, [corriendo]);
 
   const detener = useCallback(() => {
     finEn.current = null;
@@ -88,55 +89,66 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const ocultar = useCallback(() => {
     detener();
     setVisible(false);
-    setExpandido(false);
   }, [detener]);
-  const api = useMemo(() => ({ iniciarDescanso, ocultar }), [iniciarDescanso, ocultar]);
+  const anclar = useCallback(() => {
+    setAnclas((n) => n + 1);
+    return () => setAnclas((n) => n - 1);
+  }, []);
+  const api = useMemo(() => ({ iniciarDescanso, ocultar, anclar }), [iniciarDescanso, ocultar, anclar]);
 
-  const preset = (v: number) => {
-    detener();
-    setSeg(v);
-    setTotal(v);
-    setAjustes({ descanso: v });
+  const alternar = () => {
+    if (corriendo) {
+      setSeg(Math.max(0, Math.ceil(((finEn.current || Date.now()) - Date.now()) / 1000)));
+      return detener();
+    }
+    const s = seg <= 0 ? total : seg;
+    setSeg(s);
+    finEn.current = Date.now() + s * 1000;
+    if (tOcultar.current) clearTimeout(tOcultar.current);
+    setCorriendo(true);
   };
-  const safe = Math.max(0, Math.ceil(seg));
+  const sumar = (d: number) => {
+    const s = Math.max(0, seg + d);
+    if (finEn.current) finEn.current += d * 1000;
+    setSeg(s);
+    setTotal((t) => Math.max(t, s));
+  };
   return (
     <Ctx.Provider value={api}>
-      {children}
-      <div className={"floating-rest" + (visible ? " visible" : "") + (visible && expandido ? " expanded" : "")} role="region" aria-label="Temporizador de descanso">
-        <div className="float-main">
-          <div className="float-label">Descanso</div>
-          <div className={"float-time" + (corriendo ? " running" : "") + (safe === 0 ? " finished" : "")} role="timer" aria-live="off">
-            {String(Math.floor(safe / 60)).padStart(2, "0")}:{String(safe % 60).padStart(2, "0")}
-          </div>
-          <div className="float-progress" aria-hidden="true">
-            <div style={{ width: (total > 0 ? Math.max(0, Math.min(100, (safe / total) * 100)) : 0) + "%" }} />
-          </div>
-        </div>
-        <div className="float-actions">
-          <button className="btn green" type="button" aria-label="Iniciar descanso" onClick={() => { if (corriendo) return; const s = seg <= 0 ? total : seg; setSeg(s); finEn.current = Date.now() + s * 1000; setCorriendo(true); }}>
-            <Ic n="play" />
-          </button>
-          <button className="btn secondary" type="button" aria-label="Pausar descanso" onClick={() => { if (finEn.current) setSeg(Math.max(0, Math.ceil((finEn.current - Date.now()) / 1000))); detener(); }}>
-            <Ic n="pause" />
-          </button>
-          <button className="btn secondary" type="button" aria-label="Reiniciar descanso" onClick={() => { detener(); setSeg(descanso); setTotal(descanso); }}>
-            <Ic n="reset" />
-          </button>
-          <button className="btn secondary" type="button" aria-label="Ocultar temporizador" onClick={ocultar}>
-            <Ic n="x" />
-          </button>
-          <button type="button" className="float-toggle" aria-label="Elegir duración del descanso" aria-expanded={expandido} onClick={() => setExpandido((x) => !x)}>
-            <Ic n="chev-u" />
-          </button>
-        </div>
-        <div className="float-settings" aria-label="Seleccionar duración del descanso">
-          {[60, 90, 120, 180].map((v) => (
-            <button key={v} className={"btn secondary timerPreset" + (total === v ? " active" : "")} type="button" onClick={() => preset(v)}>
-              {v} s
-            </button>
-          ))}
-        </div>
-      </div>
+      <VistaCtx.Provider value={{ visible, corriendo, seg: Math.max(0, Math.ceil(seg)), total, alternar, sumar, ocultar }}>
+        {children}
+        {visible && !anclas && <div className="floating-rest visible"><Descanso /></div>}
+      </VistaCtx.Provider>
     </Ctx.Provider>
   );
+}
+
+function Descanso() {
+  const t = useContext(VistaCtx)!;
+  return (
+    <div className="descanso" role="region" aria-label="Descanso">
+      <div className="float-main">
+        <div className={"float-time" + (t.seg === 0 ? " finished" : "")} role="timer" aria-live="off">
+          {t.seg === 0 ? "¡A por la siguiente!" : String(Math.floor(t.seg / 60)) + ":" + String(t.seg % 60).padStart(2, "0")}
+        </div>
+        <div className="float-progress" aria-hidden="true">
+          <div style={{ width: (t.total > 0 ? Math.min(100, (t.seg / t.total) * 100) : 0) + "%" }} />
+        </div>
+      </div>
+      <span className="sr-only" role="status">{t.seg === 0 ? "Descanso terminado" : ""}</span>
+      <div className="float-actions">
+        <button className="btn secondary" type="button" aria-label="Quitar 15 segundos" onClick={() => t.sumar(-15)}>−15</button>
+        <button className="btn secondary" type="button" aria-label="Añadir 15 segundos" onClick={() => t.sumar(15)}>+15</button>
+        <button className="btn secondary" type="button" aria-label={t.corriendo ? "Pausar descanso" : "Reanudar descanso"} onClick={t.alternar}><Ic n={t.corriendo ? "pause" : "play"} /></button>
+        <button className="btn secondary" type="button" aria-label="Saltar descanso" onClick={t.ocultar}><Ic n="x" /></button>
+      </div>
+    </div>
+  );
+}
+/** Sitio propio para el descanso dentro de una pantalla: mientras esté montado, no flota. */
+export function DescansoAnclado() {
+  const { anclar } = useTimer();
+  const t = useContext(VistaCtx)!;
+  useEffect(() => anclar(), [anclar]);
+  return t.visible ? <Descanso /> : null;
 }
